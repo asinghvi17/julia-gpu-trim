@@ -80,10 +80,10 @@ index ba97cfa..6dd12d2 100644
      version isa VersionNumber ? version : throw(version)
  end
 diff --git a/src/CUDACore.jl b/src/CUDACore.jl
-index 7db846c..b8905fe 100644
+index 7db846c..9f162e9 100644
 --- a/src/CUDACore.jl
 +++ b/src/CUDACore.jl
-@@ -35,29 +35,46 @@ using UnsafeAtomics: UnsafeAtomics
+@@ -35,29 +35,49 @@ using UnsafeAtomics: UnsafeAtomics
  
  using CUDA_Driver_jll
  
@@ -139,6 +139,9 @@ index 7db846c..b8905fe 100644
 +    import NVPTX_LLVM_Backend_jll
  else
 -    const CUDA_Compiler = CUDA_Compiler_jll
++    # CUDATools also imports the JLL binding directly, even when codegen is disabled.
++    const CUDA_Runtime_jll = nothing
++    const CUDA_Compiler_jll = nothing
 +    const CUDA_Runtime = nothing
 +    const CUDA_Compiler = nothing
  end
@@ -148,7 +151,7 @@ index 7db846c..b8905fe 100644
  using Libdl
  
  using Printf
-@@ -135,6 +152,8 @@ export CUDABackend
+@@ -135,6 +155,8 @@ export CUDABackend
  
  include("resources/sealed.jl")
  
@@ -178,7 +181,7 @@ index 5decace..a01077a 100644
      # `ptxas_compat()` returns `.cap` as `Set{VersionNumber}` because ptxas-level
      # support is per-CC -- the names track the value type.
 diff --git a/src/compiler/aot.jl b/src/compiler/aot.jl
-index ad837b3..a157125 100644
+index ad837b3..38fb801 100644
 --- a/src/compiler/aot.jl
 +++ b/src/compiler/aot.jl
 @@ -5,13 +5,16 @@ struct AOTImage
@@ -199,7 +202,7 @@ index ad837b3..a157125 100644
      (length(image) > 0x34 && view(image, 1:4) == b"\x7fELF") ||
          error("AOT registry requires a compiled ELF cubin, not PTX")
      entry = GPUCompiler.mangle_sig(Tuple{F, TT.parameters...})
-@@ -20,10 +23,40 @@ function AOTImage(::Type{F}, ::Type{TT}, image::Vector{UInt8}) where {F,TT}
+@@ -20,10 +23,41 @@ function AOTImage(::Type{F}, ::Type{TT}, image::Vector{UInt8}) where {F,TT}
          error("the cubin does not define the kernel $entry")
      # the SM version is in bits 8-15 of `e_flags` (at 0x30 of an ELF64 header, 0x24 of ELF32)
      sm = Int(image[(image[5] == 2 ? 0x30 : 0x24) + 2])
@@ -221,12 +224,13 @@ index ad837b3..a157125 100644
 +    device_capability::VersionNumber
 +end
 +function Base.showerror(io::IO, err::AOTCompatibilityError)
-+    print(io, "Incompatible sealed CUDA image (", err.reason, "): captured with toolkit ",
-+          err.toolkit.major, '.', err.toolkit.minor, '.', err.toolkit.patch,
-+          "; loaded driver supports CUDA ", err.driver.major, '.', err.driver.minor,
-+          "; requires compute capability ", err.required_capability.major, '.', err.required_capability.minor,
-+          "; device capability ", err.device_capability.major, '.', err.device_capability.minor,
-+          ". Rebuild for this driver/GPU or upgrade the deployment host.")
++    # Keep each call below JuliaC's finite vararg specialization limit.
++    print(io, "Incompatible sealed CUDA image (", err.reason, "): captured with toolkit ")
++    print(io, err.toolkit.major, '.', err.toolkit.minor, '.', err.toolkit.patch)
++    print(io, "; loaded driver supports CUDA ", err.driver.major, '.', err.driver.minor)
++    print(io, "; requires compute capability ", err.required_capability.major, '.', err.required_capability.minor)
++    print(io, "; device capability ", err.device_capability.major, '.', err.device_capability.minor)
++    print(io, ". Rebuild for this driver/GPU or upgrade the deployment host.")
 +end
 +function check_aot_compatibility(image::AOTImage, driver::VersionNumber, cap::VersionNumber)
 +    # Cubins (no PTX JIT) use CUDA's minor-version compatibility within CUDA 11+.
@@ -241,7 +245,7 @@ index ad837b3..a157125 100644
  # a request for a kernel that the build did not enroll
  struct AOTCacheMiss <: Exception
      f::Type
-@@ -58,10 +91,8 @@ function aot_cufunction(f::F, ::Type{TT}, options::NamedTuple) where {F,TT}
+@@ -58,10 +92,8 @@ function aot_cufunction(f::F, ::Type{TT}, options::NamedTuple) where {F,TT}
      image = aot_image(F, TT, aot_options(options))::AOTImage
      cuda = active_state()
      cap = capability(cuda.device)

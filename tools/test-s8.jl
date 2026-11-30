@@ -8,7 +8,7 @@ using CUDACore, GPUCompiler, JuliaC
 @assert CUDACore.CUDA_Compiler === nothing
 @assert CUDACore.functional(true)
 for name in (:CUDA_Runtime_jll, :CUDA_Compiler_jll, :NVPTX_LLVM_Backend_jll)
-    @assert !isdefined(CUDACore, name)
+    @assert !isdefined(CUDACore, name) || getfield(CUDACore, name) === nothing
     @assert all(id.name != String(name) for id in keys(Base.loaded_modules))
 end
 @assert CUDACore.libcuda == (Sys.iswindows() ? "nvcuda" : "libcuda.so.1")

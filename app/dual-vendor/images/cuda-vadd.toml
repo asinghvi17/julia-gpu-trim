@@ -1,0 +1,6 @@
+options = "NamedTuple()"
+julia = "1.13.3"
+signature = "Tuple{CUDACore.CuDeviceVector{Float32, 1}, CUDACore.CuDeviceVector{Float32, 1}, CUDACore.CuDeviceVector{Float32, 1}, Int64}"
+arch = "sm_86"
+entry = "_Z5vadd_13CuDeviceArrayI7Float32Li1ELi1EES1_S1_5Int64"
+relocations = 0

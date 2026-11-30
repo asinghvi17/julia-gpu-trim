@@ -1,0 +1,9 @@
+options = "NamedTuple()"
+julia = "1.13.3"
+hostcalls = 0
+exception_sites = 0
+llvm = "23.1.6"
+signature = "Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.LinearLaunch{Int64}, Nothing}, AMDGPU.Device.ROCDeviceVector{Float32, 1}, Base.Broadcast.Broadcasted{AMDGPU.ROCArrayStyle{1, AMDGPU.Runtime.Mem.HIPBuffer}, Tuple{Base.OneTo{Int64}}, typeof(+), Tuple{Base.Broadcast.Broadcasted{AMDGPU.ROCArrayStyle{1, AMDGPU.Runtime.Mem.HIPBuffer}, Nothing, typeof(*), Tuple{Float32, Base.Broadcast.Extruded{AMDGPU.Device.ROCDeviceVector{Float32, 1}, Tuple{Bool}, Tuple{Int64}}}}, Base.Broadcast.Extruded{AMDGPU.Device.ROCDeviceVector{Float32, 1}, Tuple{Bool}, Tuple{Int64}}}}}"
+arch = "gfx1200"
+entry = "_Z27gpu_broadcast_kernel_linear16CompilerMetadataI11DynamicSize12DynamicCheckv16CartesianIndicesILi1E5TupleI5OneToI5Int64EEE7NDRangeILi1ES0_S0_S8_S8_vE12LinearLaunchIS5_EvE14ROCDeviceArrayI7Float32Li1ELi1EE11BroadcastedI13ROCArrayStyleILi1E9HIPBufferES7_1_S3_ISH_ISK_v1_S3_ISF_8ExtrudedISG_S3_I4BoolES3_IS5_EEEESR_EE"
+relocations = 0

@@ -1,0 +1,32 @@
+# Combined sealed CUDA + AMDGPU profile
+
+Start with the main-branch pins and apply all CUT-01..06 patches from `../cuda/`,
+then AMD-04/05 from `../amdgpu/`. The four shared CUT patches apply once.
+All eight apply cleanly together; no rebasing or replacement is needed.
+Apply the additional patches here last, using `git apply --check` first.
+`app/dual-vendor/setup.jl` reconstructs and checks this order.
+
+DUAL-01 changes AMDGPU's no-argument `functional()` and `functional(:hip)` only
+in sealed mode. The fixed HIP library must load, export `hipInit` and
+`hipGetDeviceCount`, initialize successfully and report at least one device.
+Missing libraries, symbols, drivers and devices return false quietly. The result
+is process-local lazy state. JIT checks retain their original behavior.
+No compiler, context, allocation, provider discovery or dynamic Julia dispatch
+is needed by the sealed probe. HIP is retained after loading, matching the
+normal ccall loader's library lifetime.
+
+The executable chooses NVIDIA first, then AMD through direct concrete calls.
+AMDGPU's original `functional()` requires compiler/device-library availability,
+which does not describe an AOT-only executable; AMD-04 also deliberately skips
+the JIT initialization that populates those flags. The new probe addresses both.
+CUDA uses its existing `has_cuda_gpu()` check.
+
+AMD-05 binds `libamdhip64.so.7` at compile time by default. Homebox must provide
+that soname (or expose its artifact HIP directory through `LD_LIBRARY_PATH`).
+This avoids embedding this build host's artifact HIP path in the executable.
+The active HIP library and its native dependencies are never stubbed.
+Unused compiler/JLL initialization uses the existing AMD app's stubs, which
+also cover CUDA's unused POCL dependency chain.
+
+See `docs/DUAL-report.md` for measured capture, trim and runtime results and
+the deployment limits of the non-bundled executable.

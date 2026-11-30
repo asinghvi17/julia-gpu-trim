@@ -1,0 +1,46 @@
+Rationale: Probe the fixed HIP provider quietly without runtime compiler or context creation.
+
+--- a/src/utils.jl
++++ b/src/utils.jl
+@@ -188,7 +188,8 @@
+ 
+ This query should never throw.
+ """
+-functional() = functional(:hip) && functional(:lld) && functional(:device_libs)
++functional() = GPUCompiler.RUNTIME_CODEGEN ?
++    functional(:hip) && functional(:lld) && functional(:device_libs) : sealed_functional()
+ 
+ """
+     functional(component::Symbol) -> Bool
+@@ -215,6 +216,7 @@
+ This query should never throw for valid `component` values.
+ """
+ function functional(component::Symbol)
++    !GPUCompiler.RUNTIME_CODEGEN && component == :hip && return sealed_functional()
+     if component == :hip
+         return !isempty(libamdhip64) && isnothing(HIP_INIT_ERROR[])
+     elseif component == :lld
+--- a/src/sealed.jl
++++ b/src/sealed.jl
+@@ -1,3 +1,21 @@
++# Probe only the fixed HIP provider; no compiler, discovery, context or allocation.
++# Keep a successfully opened provider resident, as the normal ccall loader does.
++function init_sealed_functional()
++    try
++        handle = Libdl.dlopen(libamdhip64; throw_error=false)
++        handle === nothing && return false
++        init = Libdl.dlsym(handle, :hipInit; throw_error=false)
++        count = Libdl.dlsym(handle, :hipGetDeviceCount; throw_error=false)
++        (init === nothing || count === nothing) && return false
++        ccall(init, Cint, (Cuint,), 0) == 0 || return false
++        n = Ref{Cint}(0)
++        return ccall(count, Cint, (Ref{Cint},), n) == 0 && n[] > 0
++    catch
++        return false
++    end
++end
++const sealed_functional = Base.OncePerProcess{Bool}(init_sealed_functional)
++
+ const SEALED_SYSTEM_SCOPE_FENCES = @load_preference("system_scope_fences", false)
+ function sealed_init!()
+     # This prototype supports gfx1200 only (checked before loading any hsaco).

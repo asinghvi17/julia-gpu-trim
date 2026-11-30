@@ -345,3 +345,51 @@ and libdl, libpthread, libunwind, librt, libz, libzstd, libatomic and the ELF lo
 with none missing. HIP/HSA are dynamically opened and were checked by the loader
 trace, not by the executable's static `NEEDED` list. This remains a non-bundled,
 host-library-dependent executable, not a relocation claim.
+
+## NVIDIA re-run after build.sh visibility fix
+
+Validated on 2026-11-30 from verified source HEAD
+`f8e4da6f20cb3ffcd524fa38c3cb6a2ccd4eb2b9`, using **Julia 1.13.3** via
+`julia +1.13` and two **NVIDIA RTX A5000 (sm_86)** devices, driver **615.71.09**.
+The handoff's setup, hidden-device `test-cache.jl`, unchanged `build.sh`, shim
+compilation and `tests/run.py` commands above were run sequentially with the
+shared default depot. Capture was skipped; committed images were unchanged.
+Available memory at preflight was **25,854,852 KiB**; the build script also
+enforced its 6 GiB gate. Retained task scratch measured **31 MiB**.
+
+All nine patches applied cleanly. The cache regression reported
+`12 images registered; both typed cache misses PASS; no GPU contexts created`.
+With `build.sh` exporting all three visibility masks as `-1`, the non-bundled
+safe-trim build exited **0**, with **0 trim errors / 0 trim warnings** and no
+other warning/error diagnostics in the build log. No further source fix was
+needed.
+
+| Native case | Exit | stderr | Exact stdout |
+|---|---:|---|---|
+| `CUDA_VISIBLE_DEVICES=0` | 0 | empty | NVIDIA PASS below |
+| `CUDA_VISIBLE_DEVICES=1` | 0 | empty | NVIDIA PASS below |
+| `CUDA_VISIBLE_DEVICES=""` | 0 | empty | `no NVIDIA device` then `no AMD device` |
+| Drivers unavailable via `hide-drivers.so` | 0 | empty | `no NVIDIA device` then `no AMD device` |
+
+Both A5000 runs produced exactly:
+
+```text
+backend: NVIDIA sm_86
+NVIDIA: vadd, KA saxpy, broadcast, cache miss, lifecycle PASS
+```
+
+All outputs ended with a newline. In addition to `run.py`'s substring checks,
+the saved JSON was checked for exact complete stdout equality, exit zero and
+empty stderr in all four cases. The hidden-device ordinary-Julia lifecycle
+regression passed **553 assertions**, with its intentional mock cleanup-failure
+diagnostic, separately from native stderr.
+
+The executable measured **19,476,576 bytes**, SHA-256:
+
+```text
+bea149bfaa6fa369fd11e01941a31918e7eb4a07dc5a7d2f27f6a931f1bd2062
+```
+
+`readelf -d` confirmed the same four `NEEDED` libraries as above, with Julia
+1.13.3 RUNPATHs; `ldd` found no missing libraries. No binary, bundle or
+`outputs/` was added to git.

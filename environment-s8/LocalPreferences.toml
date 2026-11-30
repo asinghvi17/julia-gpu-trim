@@ -1,0 +1,15 @@
+[CUDACoreExt]
+precompile_workload = false
+
+[CUDA_Driver_jll]
+compat = false
+
+[CUDA_Runtime_jll]
+local = false
+version = "13.3"
+
+[GPUCompiler]
+runtime_codegen = false
+
+[LazyJLLWrappers]
+lazy_libraries = true

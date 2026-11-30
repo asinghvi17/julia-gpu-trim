@@ -51,16 +51,16 @@ for name in [patched; "JLLWrappers"; "LazyJLLWrappers"; (s8 ? ["JuliaC"] : Strin
             endswith(patch, ".patch") && occursin("-$name-", basename(patch)) || continue
             startswith(basename(patch), "S8-") || continue
             git("apply", patch)
+            git("add", "-A"); git("commit", "-q", "-m", "S8: " * basename(patch))
         end
     end
 end
 
 # the sealed environment, and a twin with runtime codegen for capture scripts and JIT checks
 for file in ("Project.toml", "Manifest.toml", "LocalPreferences.toml")
-    mkpath(env); cp(joinpath(outputs, "environment", file), joinpath(env, file); force=true)
+    mkpath(env); cp(joinpath(outputs, s8 ? "environment-s8" : "environment", file), joinpath(env, file); force=true)
 end
 Pkg.activate(env); Pkg.instantiate(); Pkg.status()
-s8 && Pkg.develop(path=joinpath(src, "JuliaC"))
 cp(env, jit)
 Pkg.activate(jit)
 using Preferences

@@ -24,3 +24,22 @@ for request in [() -> CUDA.cufunction(identity, Tuple{Float32}),
 end
 @test isempty(VADD_IMAGE.kernels)
 println("AOT registry hit inference, ELF payload/entry/SM checks, signature miss and option miss passed without a GPU")
+
+if isdefined(CUDA, :AOTCompatibilityError)
+    @test VADD_IMAGE.toolkit == v"13.3.73"
+    @test VADD_IMAGE.min_capability == v"8.6"
+    @test CUDA.check_aot_compatibility(VADD_IMAGE, v"13.0", v"8.6") === nothing
+    for (driver, cap, reason) in ((v"12.9", v"8.6", :driver),
+                                   (v"13.4", v"8.0", :compute_capability),
+                                   (v"13.4", v"9.0", :compute_capability))
+        err = try
+            CUDA.check_aot_compatibility(VADD_IMAGE, driver, cap)
+        catch err
+            err
+        end
+        @test err isa CUDA.AOTCompatibilityError
+        @test err.reason === reason
+        @test occursin("captured with toolkit 13.3.73", sprint(showerror, err))
+    end
+    println("S8 capture/driver and compute capability diagnostics: PASS")
+end

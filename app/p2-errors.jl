@@ -10,6 +10,20 @@ function @main(args::Vector{String})::Cint
     catch err
         err isa CUDA.AOTCacheMiss || return 2
     end
+    # Negative compatibility paths remain typed and trim-safe in the native image.
+    if isdefined(CUDA, :AOTCompatibilityError)
+        for (driver, cap) in ((v"12.9", v"8.6"), (v"13.4", v"8.0"))
+            try
+                CUDA.check_aot_compatibility(VADD_IMAGE, driver, cap)
+                return 11
+            catch err
+                err isa CUDA.AOTCompatibilityError || return 12
+                io = IOBuffer()
+                showerror(io, err)
+                occursin("Incompatible sealed CUDA image", String(take!(io))) || return 13
+            end
+        end
+    end
     isempty(VADD_IMAGE.kernels) || return 5
     # Driver-free CI can validate the same miss path before the first GPU use.
     "--cache-only" in args && return 0

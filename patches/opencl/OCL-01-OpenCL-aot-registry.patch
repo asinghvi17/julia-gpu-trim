@@ -31,7 +31,7 @@ Rationale: Enroll exact OpenCL signatures as SPIR-V and load them without runtim
  
 --- /dev/null
 +++ b/src/compiler/aot.jl
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,185 @@
 +# Sealed SPIR-V registry. Like cubins/hsaco, registration is method based so the
 +# verifier can see the finite set of callable/argument/options specializations.
 +struct AOTCacheMiss <: Exception
@@ -141,9 +141,10 @@ Rationale: Enroll exact OpenCL signatures as SPIR-V and load them without runtim
 +        !getfield(profile.atomics, field) || getfield(available, field) ||
 +            throw(AOTCapabilityError("AOT image requires unavailable atomic operations"))
 +    end
-+    if profile.sub_group_size !== nothing
++    sg_size = profile.sub_group_size
++    if sg_size !== nothing
 +        "cl_intel_required_subgroup_size" in dev.extensions &&
-+            profile.sub_group_size in dev.sub_group_sizes ||
++            sg_size in collect(Int, dev.sub_group_sizes) ||
 +            throw(AOTCapabilityError("AOT image requires an unavailable sub-group size"))
 +    end
 +    spirv_driver(dev) === profile.driver ||

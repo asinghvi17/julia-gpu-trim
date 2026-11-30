@@ -1,4 +1,4 @@
-Rationale: Probe the fixed HIP provider quietly without runtime compiler or context creation.
+Rationale: Probe the fixed HIP provider and enrolled architecture quietly, never during image generation.
 
 --- a/src/utils.jl
 +++ b/src/utils.jl
@@ -22,7 +22,7 @@ Rationale: Probe the fixed HIP provider quietly without runtime compiler or cont
      elseif component == :lld
 --- a/src/sealed.jl
 +++ b/src/sealed.jl
-@@ -1,3 +1,24 @@
+@@ -1,3 +1,34 @@
 +# Probe only the fixed HIP provider; no compiler, discovery, context or allocation.
 +# Keep a successfully opened provider resident, as the normal ccall loader does.
 +function init_sealed_functional()
@@ -34,10 +34,20 @@ Rationale: Probe the fixed HIP provider quietly without runtime compiler or cont
 +        handle === nothing && return false
 +        init = Libdl.dlsym(handle, :hipInit; throw_error=false)
 +        count = Libdl.dlsym(handle, :hipGetDeviceCount; throw_error=false)
-+        (init === nothing || count === nothing) && return false
++        properties = Libdl.dlsym(handle, :hipGetDevicePropertiesR0600; throw_error=false)
++        (init === nothing || count === nothing || properties === nothing) && return false
 +        ccall(init, Cint, (Cuint,), 0) == 0 || return false
 +        n = Ref{Cint}(0)
-+        return ccall(count, Cint, (Ref{Cint},), n) == 0 && n[] > 0
++        ccall(count, Cint, (Ref{Cint},), n) == 0 && n[] > 0 || return false
++        # Query ordinal zero without populating HIP's device/context/pool globals.
++        props = Ref{HIP.hipDeviceProp_t}()
++        ccall(properties, Cint, (Ref{HIP.hipDeviceProp_t}, Cint), props, 0) == 0 || return false
++        arch = props[].gcnArchName
++        for i in 1:7
++            arch[i] == codeunit("gfx1200", i) || return false
++        end
++        # Match the base ISA, allowing the usual :xnack/:sramecc suffixes.
++        return arch[8] == 0 || arch[8] == Int(':')
 +    catch
 +        return false
 +    end

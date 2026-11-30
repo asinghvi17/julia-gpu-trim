@@ -9,7 +9,8 @@ Apply the additional patches here last, using `git apply --check` first.
 
 DUAL-01 changes AMDGPU's no-argument `functional()` and `functional(:hip)` only
 in sealed mode. The fixed HIP library must load, export `hipInit` and
-`hipGetDeviceCount`, initialize successfully and report at least one device.
+`hipGetDeviceCount` and `hipGetDevicePropertiesR0600`, initialize successfully
+and report ordinal zero with a gfx1200 base ISA (feature suffixes are allowed).
 Missing libraries, symbols, drivers and devices return false quietly. The result
 is process-local lazy state. JIT checks retain their original behavior.
 During image generation the probe returns false before loading HIP.
@@ -25,7 +26,11 @@ The executable chooses NVIDIA first, then AMD through direct concrete calls.
 AMDGPU's original `functional()` requires compiler/device-library availability,
 which does not describe an AOT-only executable; AMD-04 also deliberately skips
 the JIT initialization that populates those flags. The new probe addresses both.
-CUDA uses its existing `has_cuda_gpu()` check.
+CUDA first uses `has_cuda_gpu()`, then checks ordinal zero against the enrolled
+sm_86 cubin: major 8 and capability >= 8.6. An unsupported NVIDIA falls through
+to AMD; an unsupported AMD returns false quietly. Selecting NVIDIA never calls
+the HIP probe. No compatible vendor is a clean exit zero with explicit required
+architecture messages.
 
 AMD-05 binds `libamdhip64.so.7` at compile time by default. Homebox must provide
 that soname (or expose its artifact HIP directory through `LD_LIBRARY_PATH`).

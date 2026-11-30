@@ -1,5 +1,6 @@
 include("lanes.jl")
 include("register.jl")
+include("selection.jl")
 using AMDGPU
 include("../../amd/app/stubs.jl")
 
@@ -13,15 +14,15 @@ function @main(args::Vector{String})::Cint
         amd_miss = err isa AmdLane.AMDGPU.Compiler.AOTCacheMiss
     end
     amd_miss || return 11
-    if NvidiaLane.CUDA.has_cuda_gpu()
+    if nvidia_usable()
         Core.println("backend: NVIDIA sm_86")
         NvidiaLane.check_kernels() || return 1
         NvidiaLane.check_errors() || return 8
         NvidiaLane.check_lifecycle() || return 2
         Core.println("NVIDIA: vadd, KA saxpy, broadcast, cache miss, lifecycle PASS")
     else
-        Core.println("no NVIDIA device")
-        if AmdLane.AMDGPU.functional()
+        Core.println("no compatible NVIDIA device (requires major 8, capability >= 8.6)")
+        if amd_usable()
             Core.println("backend: AMD gfx1200")
             AmdLane.check_vadd() || return 3
             AmdLane.check_ka() || return 4
@@ -30,7 +31,7 @@ function @main(args::Vector{String})::Cint
             AmdLane.check_lifecycle() || return 7
             Core.println("AMD: vadd, KA saxpy, broadcast, cache miss, lifecycle PASS")
         else
-            Core.println("no AMD device")
+            Core.println("no compatible AMD device (requires gfx1200)")
         end
     end
     return 0

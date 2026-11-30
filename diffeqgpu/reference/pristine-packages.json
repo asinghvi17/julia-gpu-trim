@@ -1,0 +1,37 @@
+{
+  "GPUCompiler": {
+    "uuid": "61eb1bfa-7361-4325-ad38-22787b887f55",
+    "version": "2.25.0",
+    "git-tree-sha1": "86a7a1145e37319f48b32c987c0d767176f93a52"
+  },
+  "GPUArrays": {
+    "uuid": "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7",
+    "version": "12.3.0",
+    "git-tree-sha1": "2afc1a65c317bcd266e6d54f72366b2167093514"
+  },
+  "GPUToolbox": {
+    "uuid": "096a3bc2-3ced-46d0-87f4-dd12716f4bfc",
+    "version": "3.7.0",
+    "git-tree-sha1": "c3bd8bfb62b4d9d6d23b33bb9b2f37fcb40cffea"
+  },
+  "CUDACore": {
+    "uuid": "bd0ed864-bdfe-4181-a5ed-ce625a5fdea2",
+    "version": "6.5.1",
+    "git-tree-sha1": "ad63644ab7a9fca22269c196e539d6c2ad75e841"
+  },
+  "CUDA_Driver_jll": {
+    "uuid": "4ee394cb-3365-5eb0-8335-949819d2adfc",
+    "version": "13.5.0+1",
+    "git-tree-sha1": "19bce68e07bcd5b356b279dce0a4c65b3dbb1a5f"
+  },
+  "KernelAbstractions": {
+    "uuid": "63c18a36-062a-441e-b654-da1e3ab1ce7c",
+    "version": "0.10.9",
+    "git-tree-sha1": "737d16154be7fc32fa7209b574a3a96cd075e3e5"
+  },
+  "DiffEqGPU": {
+    "uuid": "071ae1c0-96b5-11e9-1965-c90190d839ea",
+    "version": "3.21.6",
+    "git-tree-sha1": "ae05e418391b63fb2aa6f6a27918ee0c8daee667"
+  }
+}

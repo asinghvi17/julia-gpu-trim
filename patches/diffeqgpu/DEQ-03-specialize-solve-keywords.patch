@@ -1,0 +1,30 @@
+Rationale: Preserve callable keyword types (including callable structs) and avoid boxing the captured batch count.
+
+--- a/src/solve.jl
++++ b/src/solve.jl
+@@ -9,12 +9,12 @@
+             EnsembleKernelAlgorithm,
+         };
+         trajectories, batch_size = trajectories,
+-        unstable_check = (dt, u, p, t) -> false, adaptive = true,
++        unstable_check::UC = (dt, u, p, t) -> false, adaptive = true,
+         seed = nothing,
+         rng = nothing,
+-        rng_func = SciMLBase.default_rng_func,
++        rng_func::RF = SciMLBase.default_rng_func,
+         kwargs...
+-    )
++    ) where {UC, RF}
+     if trajectories == 1
+         return SciMLBase.__solve(
+             ensembleprob, alg, EnsembleSerial(); trajectories = 1,
+@@ -49,8 +49,7 @@
+         throw(ArgumentError("GPUTsit5IController requires cpu_offload = 0."))
+     end
+ 
+-    num_batches = gpu_trajectories ÷ batch_size
+-    num_batches * batch_size != gpu_trajectories && (num_batches += 1)
++    num_batches = cld(gpu_trajectories, batch_size)
+ 
+     cpu_work = if cpu_trajectories != 0 &&
+             ensembleprob.reduction === SciMLBase.DEFAULT_REDUCTION

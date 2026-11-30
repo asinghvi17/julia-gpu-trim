@@ -1,0 +1,44 @@
+Rationale: Carry the concrete RNG callable through all batch/problem/context forwarding helpers.
+
+--- a/src/solve.jl
++++ b/src/solve.jl
+@@ -171,7 +171,7 @@
+     end
+ end
+ 
+-function _make_ensemble_context(i, sim_seeds, rng_func, master_rng)
++function _make_ensemble_context(i, sim_seeds, rng_func::RF, master_rng) where {RF}
+     sim_seed = sim_seeds !== nothing ? sim_seeds[i] : nothing
+     pre_ctx = SciMLBase.EnsembleContext(i, 1, 0, sim_seed, nothing, master_rng)
+     sim_rng = rng_func(pre_ctx)
+@@ -212,7 +212,7 @@
+         deepcopy(prob)
+ end
+ 
+-@noinline function _make_kernel_problem(ensembleprob, i, sim_seeds, rng_func, master_rng)
++@noinline function _make_kernel_problem(ensembleprob, i, sim_seeds, rng_func::RF, master_rng) where {RF}
+     ctx = _make_ensemble_context(i, sim_seeds, rng_func, master_rng)
+     prob = ensembleprob.safetycopy ? _safety_copy_ensemble_prob(ensembleprob.prob) :
+         ensembleprob.prob
+@@ -234,7 +234,7 @@
+ end
+ @inline _adapt_kernel_problem(backend, prob) = _kernel_record(adapt(backend, prob))
+ 
+-function _prepare_kernel_problems(ensembleprob, backend, I, sim_seeds, rng_func, master_rng)
++function _prepare_kernel_problems(ensembleprob, backend, I, sim_seeds, rng_func::RF, master_rng) where {RF}
+     first_prob = _make_kernel_problem(ensembleprob, first(I), sim_seeds, rng_func, master_rng)
+     first_adapted = _adapt_kernel_problem(backend, first_prob)
+     first_ref = _wrap_kernel_host(first_prob)
+@@ -271,10 +271,10 @@
+         ensemblealg::Union{EnsembleArrayAlgorithm, EnsembleKernelAlgorithm}, I,
+         adaptive;
+         sim_seeds = nothing,
+-        rng_func = SciMLBase.default_rng_func,
++        rng_func::RF = SciMLBase.default_rng_func,
+         master_rng = nothing,
+         kwargs...
+-    )
++    ) where {RF}
+     @assert !isempty(I)
+ 
+     return if ensemblealg isa EnsembleGPUKernel

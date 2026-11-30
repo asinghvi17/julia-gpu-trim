@@ -1,0 +1,4 @@
+CUDA_VISIBLE_DEVICES=1
+mode=adaptive
+exit_status=0
+elapsed_seconds=0.546310

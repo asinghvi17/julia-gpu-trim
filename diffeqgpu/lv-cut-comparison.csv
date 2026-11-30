@@ -1,0 +1,5 @@
+gpu,mode,trajectories,atol,rtol,max_abs_error,max_relative_error,failed_components,exact_endpoint_text,reference,actual
+0,adaptive,4096,0.0003,0.0003,0.0,0.0,0,True,diffeqgpu/reference/final-states-gpu0.csv,diffeqgpu/results/lv-cut-gpu0-adaptive.csv
+0,fixed,4096,0.0003,0.0003,0.0002728999999999093,0.00015507233180593719,0,False,diffeqgpu/reference/final-states-gpu0.csv,diffeqgpu/results/lv-cut-gpu0-fixed.csv
+1,adaptive,4096,0.0003,0.0003,0.0,0.0,0,True,diffeqgpu/reference/final-states-gpu1.csv,diffeqgpu/results/lv-cut-gpu1-adaptive.csv
+1,fixed,4096,0.0003,0.0003,0.0002728999999999093,0.00015507233180593719,0,False,diffeqgpu/reference/final-states-gpu1.csv,diffeqgpu/results/lv-cut-gpu1-fixed.csv

@@ -1,0 +1,10 @@
+Rationale: Propagate static ensemble settings so zero CPU offload and a single batch do not retain unrelated CPU/distributed paths.
+
+--- a/src/solve.jl
++++ b/src/solve.jl
+@@ -1,4 +1,4 @@
+-function SciMLBase.__solve(
++Base.@constprop :aggressive function SciMLBase.__solve(
+         ensembleprob::SciMLBase.AbstractEnsembleProblem,
+         alg::Union{
+             SciMLBase.AbstractDEAlgorithm, Nothing,

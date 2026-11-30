@@ -1,0 +1,34 @@
+[
+  {
+    "gpu": 0,
+    "mode": "adaptive",
+    "exit_status": 0,
+    "elapsed_seconds": 0.5262042329995893,
+    "csv": "diffeqgpu/results/lv-cut-gpu0-adaptive.csv",
+    "log": "diffeqgpu/logs/lv-cut-gpu0-adaptive.log"
+  },
+  {
+    "gpu": 0,
+    "mode": "fixed",
+    "exit_status": 0,
+    "elapsed_seconds": 0.4252523520262912,
+    "csv": "diffeqgpu/results/lv-cut-gpu0-fixed.csv",
+    "log": "diffeqgpu/logs/lv-cut-gpu0-fixed.log"
+  },
+  {
+    "gpu": 1,
+    "mode": "adaptive",
+    "exit_status": 0,
+    "elapsed_seconds": 0.5463097660103813,
+    "csv": "diffeqgpu/results/lv-cut-gpu1-adaptive.csv",
+    "log": "diffeqgpu/logs/lv-cut-gpu1-adaptive.log"
+  },
+  {
+    "gpu": 1,
+    "mode": "fixed",
+    "exit_status": 0,
+    "elapsed_seconds": 0.43547133600804955,
+    "csv": "diffeqgpu/results/lv-cut-gpu1-fixed.csv",
+    "log": "diffeqgpu/logs/lv-cut-gpu1-fixed.log"
+  }
+]

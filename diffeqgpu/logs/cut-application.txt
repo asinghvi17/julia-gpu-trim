@@ -1,0 +1,14 @@
+pristine GPUCompiler 2.25.0
+APPLIED CUT-01-GPUCompiler-codegen-policy.patch
+pristine GPUArrays 12.3.0
+APPLIED CUT-02-GPUArrays-typed-finalizer.patch
+pristine GPUToolbox 3.7.0
+APPLIED CUT-03-GPUToolbox-memo-static-wait.patch
+pristine CUDACore 6.5.1
+APPLIED CUT-04-CUDACore-sealed-runtime.patch
+pristine CUDA_Driver_jll 13.5.0+1
+APPLIED CUT-05-CUDA_Driver_jll-system-policy.patch
+pristine KernelAbstractions 0.10.9
+APPLIED CUT-06-KernelAbstractions-finite-launch.patch
+pristine JLLWrappers 1.8.0
+pristine LazyJLLWrappers 1.2.7

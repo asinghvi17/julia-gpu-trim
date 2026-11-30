@@ -1,0 +1,4 @@
+CUDA_VISIBLE_DEVICES=1
+mode=fixed
+exit_status=0
+elapsed_seconds=0.435471

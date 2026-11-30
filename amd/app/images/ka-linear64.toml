@@ -1,0 +1,9 @@
+options = "(maxthreads = 64,)"
+julia = "1.13.4"
+hostcalls = 0
+exception_sites = 0
+llvm = "23.1.6"
+signature = "Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.StaticSize{(64,)}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing, Nothing}, KernelAbstractions.LinearLaunch{Int64}, Nothing}, AMDGPU.Device.ROCDeviceVector{Float32, 1}, Float32, AMDGPU.Device.ROCDeviceVector{Float32, 1}}"
+arch = "gfx1200"
+entry = "_Z10gpu_saxpy_16CompilerMetadataI11DynamicSize12DynamicCheckv16CartesianIndicesILi1E5TupleI5OneToI5Int64EEE7NDRangeILi1ES0_10StaticSizeI5_64__ES8_vvE12LinearLaunchIS5_EvE14ROCDeviceArrayI7Float32Li1ELi1EESH_SI_"
+relocations = 0

@@ -1,0 +1,13 @@
+Rationale: Accept known bitstypes directly before recursive inline-storage validation and its reflective diagnostics.
+
+--- a/src/array.jl
++++ b/src/array.jl
+@@ -63,7 +63,7 @@
+ end
+ 
+ @inline function check_eltype(name, T)
+-  if !valid_type(T)
++  if !isbitstype(T) && !valid_type(T)
+     explanation = explain_eltype(T)
+     error("""
+       $name only supports element types that are allocated inline.

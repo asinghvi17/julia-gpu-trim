@@ -1,8 +1,8 @@
 {
-  "allocated_bytes": 110219264,
+  "allocated_bytes": 110223360,
   "artifacts_allocated_bytes": {},
   "files": {
-    "bin/p2-aot-bundled": 13938080,
+    "bin/p2-aot-bundled": 13940680,
     "lib/julia/libamd.so.3.3.3": 39625,
     "lib/julia/libatomic.so.1.2.0": 169568,
     "lib/julia/libblastrampoline.so.5": 3583905,
@@ -44,9 +44,9 @@
     "lib/libjulia.so.1.13.3": 273552,
     "share/julia/cert.pem": 200116
   },
-  "regular_file_bytes": 110117485,
+  "regular_file_bytes": 110120085,
   "sections_allocated_bytes": {
-    "bin": 13942784,
+    "bin": 13946880,
     "lib": 96063488,
     "share": 208896
   }

@@ -31,7 +31,12 @@ relocatable bundle bootstrap):
 
 Registration (`register-*.jl`) happens at build time, with no GPU: `CUDA.AOTImage(F, TT,
 cubin)` takes the entry name from `GPUCompiler.mangle_sig` and the SM version from the
-cubin's ELF header, and checks the entry is a symbol of the cubin. `CUDA.aot_signature(obj,
+cubin's ELF header, and checks the entry is a symbol of the cubin. This three-argument
+form remains supported with S8: without capture metadata it skips toolkit/driver-version
+compatibility, but still checks device compute capability when the ELF flags give the SM.
+Prefer the metadata form `CUDA.AOTImage(F, TT, cubin; toolkit, min_capability)`
+(as used by `registered_image` in `register-image.jl`) to check both toolkit and GPU
+requirements before loading. `CUDA.aot_signature(obj,
 args; ndrange)` yields the `(f, tt, options)` a KA launch looks up; options are matched in
 canonical order (sorted, without `name`). `register-resources.jl` enrolls the exact array
 type the programs use. Build-time ABI assertions (16-byte `KernelState`, 32-byte device

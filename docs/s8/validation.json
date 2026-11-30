@@ -1,14 +1,19 @@
 [
   {
     "program": "p2-aot",
-    "build": "exit=0 errors=0 warnings=0 seconds=60",
-    "free_bytes_before_build": 16465391616,
+    "build": "exit=0 errors=0 warnings=0 seconds=129",
+    "free_bytes_before_build": 13652320256,
     "full_build_evidence": {
       "precompile_invoked": true,
       "fresh_nonincremental_compile": true,
       "compilation_timed": true,
       "object_size_reported": true,
       "link_invoked": true
+    },
+    "phase_seconds": {
+      "Precompilation": 119.901445602,
+      "Compilation": 7.439580205,
+      "Linking": 0.073903882
     },
     "runs": [
       {
@@ -23,23 +28,23 @@
         "stdout": "",
         "stderr": ""
       }
-    ],
-    "phase_seconds": {
-      "Precompilation": 51.736160954,
-      "Compilation": 7.03884469,
-      "Linking": 0.075196746
-    }
+    ]
   },
   {
     "program": "p2-ka",
     "build": "exit=0 errors=0 warnings=0 seconds=11",
-    "free_bytes_before_build": 15254220800,
+    "free_bytes_before_build": 10240421888,
     "full_build_evidence": {
       "precompile_invoked": true,
       "fresh_nonincremental_compile": true,
       "compilation_timed": true,
       "object_size_reported": true,
       "link_invoked": true
+    },
+    "phase_seconds": {
+      "Precompilation": 1.99097772,
+      "Compilation": 7.841385601,
+      "Linking": 0.072482711
     },
     "runs": [
       {
@@ -54,23 +59,23 @@
         "stdout": "",
         "stderr": ""
       }
-    ],
-    "phase_seconds": {
-      "Precompilation": 2.079051584,
-      "Compilation": 7.437136103,
-      "Linking": 0.07273587
-    }
+    ]
   },
   {
     "program": "p2-broadcast",
     "build": "exit=0 errors=0 warnings=0 seconds=11",
-    "free_bytes_before_build": 14899924992,
+    "free_bytes_before_build": 10699362304,
     "full_build_evidence": {
       "precompile_invoked": true,
       "fresh_nonincremental_compile": true,
       "compilation_timed": true,
       "object_size_reported": true,
       "link_invoked": true
+    },
+    "phase_seconds": {
+      "Precompilation": 2.013333271,
+      "Compilation": 7.439505673,
+      "Linking": 0.081448953
     },
     "runs": [
       {
@@ -85,23 +90,23 @@
         "stdout": "",
         "stderr": ""
       }
-    ],
-    "phase_seconds": {
-      "Precompilation": 2.08871543,
-      "Compilation": 7.036526908,
-      "Linking": 0.071250213
-    }
+    ]
   },
   {
     "program": "p2-all",
     "build": "exit=0 errors=0 warnings=0 seconds=11",
-    "free_bytes_before_build": 19754311680,
+    "free_bytes_before_build": 10102800384,
     "full_build_evidence": {
       "precompile_invoked": true,
       "fresh_nonincremental_compile": true,
       "compilation_timed": true,
       "object_size_reported": true,
       "link_invoked": true
+    },
+    "phase_seconds": {
+      "Precompilation": 2.002266411,
+      "Compilation": 8.2375122,
+      "Linking": 0.074615864
     },
     "runs": [
       {
@@ -116,23 +121,23 @@
         "stdout": "",
         "stderr": ""
       }
-    ],
-    "phase_seconds": {
-      "Precompilation": 2.049992555,
-      "Compilation": 7.637688345,
-      "Linking": 0.072595083
-    }
+    ]
   },
   {
     "program": "p2-errors",
-    "build": "exit=0 errors=0 warnings=0 seconds=9",
-    "free_bytes_before_build": 19904159744,
+    "build": "exit=0 errors=0 warnings=0 seconds=10",
+    "free_bytes_before_build": 11622150144,
     "full_build_evidence": {
       "precompile_invoked": true,
       "fresh_nonincremental_compile": true,
       "compilation_timed": true,
       "object_size_reported": true,
       "link_invoked": true
+    },
+    "phase_seconds": {
+      "Precompilation": 1.981062033,
+      "Compilation": 6.835571974,
+      "Linking": 0.070932513
     },
     "runs": [
       {
@@ -147,23 +152,23 @@
         "stdout": "",
         "stderr": ""
       }
-    ],
-    "phase_seconds": {
-      "Precompilation": 2.054642182,
-      "Compilation": 6.235334116,
-      "Linking": 0.069893617
-    }
+    ]
   },
   {
     "program": "p2-release-failure",
     "build": "exit=0 errors=0 warnings=0 seconds=9",
-    "free_bytes_before_build": 19417915392,
+    "free_bytes_before_build": 10856943616,
     "full_build_evidence": {
       "precompile_invoked": true,
       "fresh_nonincremental_compile": true,
       "compilation_timed": true,
       "object_size_reported": true,
       "link_invoked": true
+    },
+    "phase_seconds": {
+      "Precompilation": 2.045472993,
+      "Compilation": 6.037193894,
+      "Linking": 0.069992463
     },
     "runs": [
       {
@@ -178,11 +183,6 @@
         "stdout": "",
         "stderr": ""
       }
-    ],
-    "phase_seconds": {
-      "Precompilation": 2.056262487,
-      "Compilation": 5.434624192,
-      "Linking": 0.06452068
-    }
+    ]
   }
 ]

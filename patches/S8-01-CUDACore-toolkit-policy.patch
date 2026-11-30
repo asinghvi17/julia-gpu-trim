@@ -202,7 +202,7 @@ index ad837b3..38fb801 100644
      (length(image) > 0x34 && view(image, 1:4) == b"\x7fELF") ||
          error("AOT registry requires a compiled ELF cubin, not PTX")
      entry = GPUCompiler.mangle_sig(Tuple{F, TT.parameters...})
-@@ -20,10 +23,41 @@ function AOTImage(::Type{F}, ::Type{TT}, image::Vector{UInt8}) where {F,TT}
+@@ -20,10 +23,43 @@ function AOTImage(::Type{F}, ::Type{TT}, image::Vector{UInt8}) where {F,TT}
          error("the cubin does not define the kernel $entry")
      # the SM version is in bits 8-15 of `e_flags` (at 0x30 of an ELF64 header, 0x24 of ELF32)
      sm = Int(image[(image[5] == 2 ? 0x30 : 0x24) + 2])
@@ -210,7 +210,7 @@ index ad837b3..38fb801 100644
 +    arch = VersionNumber(divrem(sm, 10)...)
 +    min_capability == v"0" && (min_capability = arch)
 +    (min_capability.major == arch.major && min_capability >= arch) || error("AOT minimum capability must cover the cubin SM target")
-+    toolkit > v"0" || error("AOT registration requires the capture toolkit version")
++    # Legacy three-argument registrations have no capture toolkit metadata.
 +    AOTImage(image, entry, arch, toolkit, min_capability,
               Tuple{CuContext,CuFunction,KernelState}[])
  end
@@ -234,10 +234,12 @@ index ad837b3..38fb801 100644
 +end
 +function check_aot_compatibility(image::AOTImage, driver::VersionNumber, cap::VersionNumber)
 +    # Cubins (no PTX JIT) use CUDA's minor-version compatibility within CUDA 11+.
-+    driver_ok = driver >= v"11" ? image.toolkit.major <= driver.major :
-+                                  Base.thisminor(image.toolkit) <= Base.thisminor(driver)
++    driver_ok = image.toolkit == v"0" ||
++                (driver >= v"11" ? image.toolkit.major <= driver.major :
++                                  Base.thisminor(image.toolkit) <= Base.thisminor(driver))
 +    driver_ok || throw(AOTCompatibilityError(:driver, image.toolkit, driver, image.min_capability, cap))
-+    (cap.major == image.arch.major && cap >= image.min_capability) ||
++    # An absent SM in e_flags cannot establish a compute-capability requirement.
++    (image.arch == v"0" || (cap.major == image.arch.major && cap >= image.min_capability)) ||
 +        throw(AOTCompatibilityError(:compute_capability, image.toolkit, driver, image.min_capability, cap))
 +    return nothing
 +end
@@ -245,7 +247,7 @@ index ad837b3..38fb801 100644
  # a request for a kernel that the build did not enroll
  struct AOTCacheMiss <: Exception
      f::Type
-@@ -58,10 +92,8 @@ function aot_cufunction(f::F, ::Type{TT}, options::NamedTuple) where {F,TT}
+@@ -58,10 +94,8 @@ function aot_cufunction(f::F, ::Type{TT}, options::NamedTuple) where {F,TT}
      image = aot_image(F, TT, aot_options(options))::AOTImage
      cuda = active_state()
      cap = capability(cuda.device)

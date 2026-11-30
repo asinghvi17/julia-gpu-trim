@@ -4,8 +4,8 @@ Revalidated after the review fixes on 2026-11-30 on juliahub-omniverse: two NVID
 RTX A5000 (sm_86), driver 615.71.09 / driver API 13.4, Julia 1.13.3, Linux x86_64.
 Stripping used GNU Binutils for Ubuntu 2.46.
 
-The combined bundle is **111,390,720 bytes (106.2 MiB)** unstripped and
-**76,328,960 bytes (72.8 MiB)** after optional `strip --strip-debug`, compared with
+The combined bundle is **111,386,624 bytes (106.2 MiB)** unstripped and
+**76,324,864 bytes (72.8 MiB)** after optional `strip --strip-debug`, compared with
 **3,065,389,056 bytes (2.855 GiB)** before S8. The stripped bundle is 97.5% smaller
 than the original unstripped bundle. Stripping is separate from S8.
 
@@ -13,6 +13,24 @@ All six final builds have **0 trim verifier errors / 0 warnings**. **12/12 GPU r
 pass** on the two A5000s. Sealed `using CUDA` / `using cuBLAS` precompiles and loads,
 and the ordinary JIT regression passes on both GPUs. Every final and diagnostic bundle
 was deleted; no `--bundle` outputs remain.
+
+## Three-argument registration follow-up
+
+Starting HEAD verified: `4a245fbc2e5147d7b989dbbec5e055bcd26482eb`.
+S8 now preserves CUT's `AOTImage(F, TT, cubin)` registration. Unknown capture toolkit
+(`v"0"`) skips only the toolkit/driver-version check; the SM from ELF `e_flags` still
+requires the same compute-capability major and a sufficient minor. With no SM flags,
+that requirement is also unknown. Prefer the keyword metadata form documented in
+`app/README.md` for full compatibility checks.
+
+A fresh `tools/setup.jl "$TMPDIR/s8-followup" --s8` applied the revised patch cleanly.
+`tools/validate-s8.py` passed all probes (including sealed three-argument registration,
+inferred registry lookup, known/unknown SM and driver/capability cases), six 0/0 builds,
+and 12/12 runs on both A5000s. `app/test-ka-cache.jl` also passed. Updated inventories and `validation.json` below record
+this follow-up. All bundles were deleted; retained task scratch was 14 MiB, build and
+outputs each 4 KiB, logs 152 KiB. Builds/precompiles ran serially with at least 6 GiB
+free memory. The DiffEqGPU application was not rebuilt; the optional provider-sentinel
+and per-context driver-query refinements are deferred.
 
 ## Change and supported scope
 
@@ -100,11 +118,11 @@ from starting HEAD `20bd38e054de5d6d3ad18fe84c7229f0ec25151b`.
 
 | Component | Before, unstripped bytes | S8, unstripped bytes | S8, stripped bytes |
 | --- | ---: | ---: | ---: |
-| Executable directory | 16,904,192 | 15,114,240 | 8,470,528 |
+| Executable directory | 16,904,192 | 15,110,144 | 8,466,432 |
 | Julia/stdlib libraries | 96,063,488 | 96,063,488 | 67,645,440 |
 | share directory (including certificates) | 2,952,417,280 | 208,896 | 208,896 |
 | Root directory | 4,096 | 4,096 | 4,096 |
-| **Total** | **3,065,389,056** | **111,390,720** | **76,328,960** |
+| **Total** | **3,065,389,056** | **111,386,624** | **76,324,864** |
 
 S8 itself saves `share/` (**2.95 GB to 0.2 MB**) plus approximately **1.8 MB in bin/**.
 The unstripped library payload is unchanged; all library shrink in the last column is
@@ -154,12 +172,12 @@ build, and both GPU exit codes/output streams.
 
 | Program | Standard bundle bytes | After strip, bytes | Trim errors/warnings | GPU 0 / GPU 1 exits |
 | --- | ---: | ---: | --- | --- |
-| p2-aot | 110,219,264 | 75,767,808 | 0 / 0 | 0 / 0 |
+| p2-aot | 110,223,360 | 75,763,712 | 0 / 0 | 0 / 0 |
 | p2-ka | 110,227,456 | 75,784,192 | 0 / 0 | 0 / 0 |
-| p2-broadcast | 110,600,192 | 75,980,800 | 0 / 0 | 0 / 0 |
-| p2-all | 111,390,720 | 76,328,960 | 0 / 0 | 0 / 0 |
-| p2-errors | 109,293,568 | 75,259,904 | 0 / 0 | 0 / 0 |
-| p2-release-failure | 107,278,336 | 74,104,832 | 0 / 0 | 0 / 0 |
+| p2-broadcast | 110,604,288 | 75,976,704 | 0 / 0 | 0 / 0 |
+| p2-all | 111,386,624 | 76,324,864 | 0 / 0 | 0 / 0 |
+| p2-errors | 109,297,664 | 75,264,000 | 0 / 0 | 0 / 0 |
+| p2-release-failure | 107,278,336 | 74,108,928 | 0 / 0 | 0 / 0 |
 
 The original **9–12 second** measurements were full application builds with populated
 package caches, not cold package-precompile measurements. New verbose logs confirm
@@ -169,19 +187,17 @@ assembly. No application compile/link stage is skipped. Current phase timings ar
 
 | Program | Total seconds (rounded) | Package setup/precompile s | Application compile s | Link s |
 | --- | ---: | ---: | ---: | ---: |
-| p2-aot | 60 | 51.74 | 7.04 | 0.075 |
-| p2-ka | 11 | 2.08 | 7.44 | 0.073 |
-| p2-broadcast | 11 | 2.09 | 7.04 | 0.071 |
-| p2-all | 11 | 2.05 | 7.64 | 0.073 |
-| p2-errors | 9 | 2.05 | 6.24 | 0.070 |
-| p2-release-failure | 9 | 2.06 | 5.43 | 0.065 |
+| p2-aot | 129 | 119.90 | 7.44 | 0.074 |
+| p2-ka | 11 | 1.99 | 7.84 | 0.072 |
+| p2-broadcast | 11 | 2.01 | 7.44 | 0.081 |
+| p2-all | 11 | 2.00 | 8.24 | 0.075 |
+| p2-errors | 10 | 1.98 | 6.84 | 0.071 |
+| p2-release-failure | 9 | 2.05 | 6.04 | 0.070 |
 
-The first final build invalidated package caches after the source fix, explaining its
-60-second total; its log reports 51.74 seconds in package setup/precompilation and 7.04
-seconds in application compilation. Warm builds are 9–11 seconds, with about 2.05–2.09
-seconds of package setup and 5.43–7.64 seconds of fresh application compilation. An
-earlier first build populated 56 package caches in 135 seconds (148 seconds total).
-These cache costs are included in elapsed build time, never hidden as application work.
+The first follow-up build spent 119.90 seconds in package setup/precompilation and
+7.44 seconds in application compilation (129 seconds total). Warm builds took 9–11
+seconds, including about 2 seconds of package setup and 6.04–8.24 seconds of fresh
+application compilation. These cache costs are included in elapsed build time.
 
 Julia 1.13.3's verifier normally prints its summary only when diagnostics are nonzero.
 `build-bundle.sh` now records `errors=unknown warnings=unknown` if the summary is absent,
@@ -223,7 +239,7 @@ The final patches were reapplied with `tools/setup.jl "$TMPDIR/s8-final-repro" -
 CUDACore, CUDA_Driver_jll and JuliaC files are byte-identical to the final tested sources;
 all three generated package repositories are clean with their S8 commits. The fresh
 project, manifest and preferences match the checked-in pinned files byte for byte after
-instantiation. [regressions.json](s8/regressions.json) records probe/JIT outcomes,
+instantiation. [regressions.json](s8/regressions.json) records the preceding review's probe/JIT outcomes,
 patch hashes and fresh package commit IDs.
 
 Reproduce with the shared default depot, `julia +1.13` from PATH, and no depot override:

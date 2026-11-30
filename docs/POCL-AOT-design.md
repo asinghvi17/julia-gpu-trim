@@ -47,6 +47,9 @@ well as types; absent or extra options remain distinct. The KA enrollment helper
 includes the `name=nothing` option supplied by `KI.kernel_function` and reuses
 KA's ordinary checked, non-collective argument preparation. The initial fixture
 enrolls `NDLaunch{Int32}`, workgroups of 64 and a dynamic 513-element range.
+The signature includes `DynamicCheck` or `NoDynamicCheck`, selected by
+`ndrange % workgroupsize`. A 512-element launch therefore needs a separate
+entry from the enrolled 513-element launch, even with the same array types.
 Other signatures, callable types or options throw `OpenCL.AOTCacheMiss` before
 touching a device. There is no compiler fallback. CUT's registry is currently
 backend code in CUDACore/AMDGPU, rather than a common GPUCompiler API; this patch
@@ -57,20 +60,29 @@ entry, SHA-256, exact signature/options, compiler profile and version metadata.
 Registration reads and validates these while building the executable, so the
 binary contains the bytes and needs no runtime fixture files. The constructor
 checks the SPIR-V header/instruction framing and enrolled Kernel entry. Capture
-also uses GPUCompiler's SPIR-V validator. RNG kernels are rejected by the capture
-script because they require an additional hidden-state ABI.
+also uses GPUCompiler's SPIR-V validator. Registration asserts the captured
+Julia and compiler-package versions, rejecting stale fixtures after upgrades.
+The image records `device_rng`; both capture and the image constructor reject
+RNG kernels because phase 1 does not support their hidden-state ABI.
 
 ## OpenCL-specific runtime boundary
 
-`AOTImage` holds IL, entry and required device extensions, plus a
+`AOTImage` holds IL, entry, compiler versions, RNG ABI and device profile, plus a
 `OncePerProcess` handle cache. Each entry is `(cl.Context, cl.Kernel)`; kernel
 handles retain their native program. Context identity is checked on lookup.
 No context, program or kernel handle from capture is serialized. A lock protects
 first loading; generating an image never publishes handles.
 
 The initial loader accepts only POCL CPU devices with 64-bit addressing, IL
-support and the captured required extensions, in single-device contexts. It
-rejects explicit OpenCL C translation, including when handles are cached. It
+support and the captured compiler profile, in single-device contexts. The
+profile records the actual config's `FeatureSet`, fp16/fp64 support, atomics,
+subgroup size and SPIR-V driver. Device feature and atomics sets must contain
+the captured sets; fp support and subgroup size are checked separately. This
+conservative policy covers `has_feature` branches folded out of the module.
+The loader queries `CL_DEVICE_IL_VERSION` for the module's SPIR-V version;
+`cl_khr_il_program` alone does not guarantee SPIR-V 1.4. Checks and build-log
+queries use the sole context device. The loader rejects explicit OpenCL C
+translation, including when handles are cached. It
 calls the existing IL program constructor, `clBuildProgram` and `clCreateKernel`,
 then wraps the native kernel with the existing finalizer and returns an ordinary
 `HostKernel` with no RNG requirement. A typed build-log query preserves native
@@ -99,9 +111,10 @@ OpenCL initializer is replaced with a stub.
 OCL-02 specializes the reachable host graph: typed `DataRef` finalizers, finite
 managed allocation dispatch, typed event pointers, exception buffers and mailbox
 access, static cooperative waits, concrete feature predicates and diagnostics.
-Sealed native API wrappers inline the same bounded OOM retries instead of
-closing a recursive inference cycle through `check` and finalizers. JIT wrappers
-keep their existing implementation.
+Native API wrappers use one bounded retry loop in both JIT and sealed modes,
+avoiding the recursive inference cycle through `check` and finalizers. The
+low-level wrapper macro has no dependency on GPUCompiler. Only sealed context
+diagnostics use `Core.stderr`; JIT diagnostics retain redirected `stderr`.
 
 OCL-03 gives OpenCL_jll a constant, typed driver vector that its initializer
 clears before driver registration. OCL-04 adds an opt-in `lazy_libraries=false`

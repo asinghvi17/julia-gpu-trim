@@ -11,10 +11,7 @@ Rationale: Specialize the sealed OpenCL host graph while preserving native initi
 +after incremental and full garbage collection, and `unchecked_foo`, which returns the
 +status code directly. The checked wrapper attempts the operation at most three times.
  """
-@@ -31,10 +31,24 @@
-         $body
-     end
- 
+@@ -34,7 +34,21 @@
 -    # generate a "safe" version that performs a check
 +    # Inline a bounded retry loop in every mode. A closure through check and
 +    # retry_reclaim forms an inference cycle with native finalization.

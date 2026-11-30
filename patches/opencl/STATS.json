@@ -1,11 +1,11 @@
 {
   "OCL-01-OpenCL-aot-registry.patch": {
-    "insertions": 134,
+    "insertions": 199,
     "deletions": 0
   },
   "OCL-02-OpenCL-sealed-host.patch": {
-    "insertions": 164,
-    "deletions": 47
+    "insertions": 175,
+    "deletions": 53
   },
   "OCL-03-OpenCL_jll-sealed-loader.patch": {
     "insertions": 54,

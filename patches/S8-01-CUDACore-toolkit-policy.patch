@@ -1,4 +1,4 @@
-Rationale: Use only the driver API in sealed mode; leave toolkit loading and compatibility checks in JIT mode.
+Rationale: Use only the driver API in sealed mode; preserve toolkit selection bindings while gating heavy toolkit imports and initialization.
 
 diff --git a/lib/cudadrv/state.jl b/lib/cudadrv/state.jl
 index 48b1fca..2c2d48e 100644
@@ -14,7 +14,7 @@ index 48b1fca..2c2d48e 100644
                    Please use a device with at least capability 7.5, or use an older CUDA toolkit (see `CUDA.set_runtime_version!`).""",
                 maxlog=1, _id=devidx)
 diff --git a/lib/cudadrv/version.jl b/lib/cudadrv/version.jl
-index ba97cfa..4fed011 100644
+index ba97cfa..6dd12d2 100644
 --- a/lib/cudadrv/version.jl
 +++ b/lib/cudadrv/version.jl
 @@ -27,7 +27,8 @@ end
@@ -35,34 +35,38 @@ index ba97cfa..4fed011 100644
      version = _runtime_version()
      version isa VersionNumber ? version : throw(version)
  end
-@@ -108,12 +110,14 @@ function set_runtime_version!(version::Union{Nothing,VersionNumber}=nothing;
+@@ -108,13 +110,13 @@ function set_runtime_version!(version::Union{Nothing,VersionNumber}=nothing;
                                local_toolkit::Union{Nothing,Bool}=nothing)
      # store stringified properties
      let version = isnothing(version) ? nothing : "$(version.major).$(version.minor)"
 -        for jll in (CUDA_Runtime_jll, CUDA_Compiler_jll)
-+        for jll in (Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"),
-+                    Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"))
-             Preferences.set_preferences!(jll, "version" => version; force=true)
+-            Preferences.set_preferences!(jll, "version" => version; force=true)
++        for jll in TOOLKIT_JLLS
++            Preferences.set_preferences!(jll.uuid, "version" => version; force=true)
          end
      end
      let local_toolkit = isnothing(local_toolkit) ? nothing : string(local_toolkit)
 -        for jll in (CUDA_Runtime_jll, CUDA_Compiler_jll)
-+        for jll in (Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"),
-+                    Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"))
-             Preferences.set_preferences!(jll, "local" => local_toolkit; force=true)
+-            Preferences.set_preferences!(jll, "local" => local_toolkit; force=true)
++        for jll in TOOLKIT_JLLS
++            Preferences.set_preferences!(jll.uuid, "local" => local_toolkit; force=true)
          end
      end
-@@ -141,7 +145,8 @@ preference. To force use of the default behavior for the local project, use
+ 
+@@ -141,9 +143,9 @@ preference. To force use of the default behavior for the local project, use
  [`CUDACore.set_runtime_version!`](@ref) with no arguments.
  """
  function reset_runtime_version!()
 -    for jll in (CUDA_Runtime_jll, CUDA_Compiler_jll)
-+    for jll in (Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"),
-+                    Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"))
-         Preferences.delete_preferences!(jll, "version"; force=true)
-         Preferences.delete_preferences!(jll, "local"; force=true)
+-        Preferences.delete_preferences!(jll, "version"; force=true)
+-        Preferences.delete_preferences!(jll, "local"; force=true)
++    for jll in TOOLKIT_JLLS
++        Preferences.delete_preferences!(jll.uuid, "version"; force=true)
++        Preferences.delete_preferences!(jll.uuid, "local"; force=true)
      end
-@@ -155,9 +160,11 @@ Returns the CUDA toolkit version that is used to provide the CUDA compiler (`ptx
+     @info "Reset CUDA.jl toolkit preference, please re-start Julia for this to take effect."
+ end
+@@ -155,9 +157,11 @@ Returns the CUDA toolkit version that is used to provide the CUDA compiler (`ptx
  other tools. The compiler is selected independently from the CUDA runtime, although
  [`set_runtime_version!`](@ref) configures both to use the same version by default.
  
@@ -76,10 +80,10 @@ index ba97cfa..4fed011 100644
      version isa VersionNumber ? version : throw(version)
  end
 diff --git a/src/CUDACore.jl b/src/CUDACore.jl
-index 7db846c..30f1106 100644
+index 7db846c..b8905fe 100644
 --- a/src/CUDACore.jl
 +++ b/src/CUDACore.jl
-@@ -35,28 +35,32 @@ using UnsafeAtomics: UnsafeAtomics
+@@ -35,29 +35,46 @@ using UnsafeAtomics: UnsafeAtomics
  
  using CUDA_Driver_jll
  
@@ -96,43 +100,55 @@ index 7db846c..30f1106 100644
  import Preferences
 -import CUDA_Compiler_jll
 -const local_compiler = CUDA_Compiler_jll.host_platform["cuda_local"] == "true"
--
+ 
 -if local_compiler
 -    using CUDA_Runtime_Discovery
 -    const CUDA_Compiler = CUDA_Runtime_Discovery
--else
++# Package identities remain usable by preference setters without importing the toolkit.
++const TOOLKIT_JLLS = (Base.PkgId(Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"), "CUDA_Runtime_jll"),
++                      Base.PkgId(Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"), "CUDA_Compiler_jll"))
++
++# Match the JLL preference namespace priority, including the legacy version=local form.
++# Reading through Preferences records cache invalidation without running JLL initializers.
++function toolkit_local(jlls)
++    for jll in jlls
++        version = Preferences.load_preference(jll.uuid, "version", nothing)
++        local_pref = Preferences.load_preference(jll.uuid, "local", nothing)
++        actual = Preferences.load_preference(jll.uuid, "actual_version", nothing)
++        if version !== nothing || local_pref !== nothing || actual !== nothing
++            return local_pref === nothing ? version == "local" : local_pref in (true, "true")
++        end
++    end
++    return false
++end
++const local_toolkit = toolkit_local((TOOLKIT_JLLS[1],))
++const local_compiler = toolkit_local(reverse(TOOLKIT_JLLS))
++
++# Preserve the selection bindings used by downstream packages. Only the codegen path
++# imports/initializes the toolkit; nothing explicitly denotes a disabled provider.
++if GPUCompiler.RUNTIME_CODEGEN
++    import CUDA_Runtime_jll, CUDA_Compiler_jll
++    if local_toolkit || local_compiler
++        using CUDA_Runtime_Discovery
++    end
++    if !local_toolkit
++        using CUDA_Runtime_jll
++    end
++    const CUDA_Runtime = local_toolkit ? CUDA_Runtime_Discovery : CUDA_Runtime_jll
++    const CUDA_Compiler = local_compiler ? CUDA_Runtime_Discovery : CUDA_Compiler_jll
++    import NVPTX_LLVM_Backend_jll
+ else
 -    const CUDA_Compiler = CUDA_Compiler_jll
--end
++    const CUDA_Runtime = nothing
++    const CUDA_Compiler = nothing
+ end
  
 -import NVPTX_LLVM_Backend_jll
-+# Sealed kernels use the driver API; the toolkit is only needed for code generation.
-+if GPUCompiler.RUNTIME_CODEGEN
-+    import CUDA_Runtime_jll
-+    const local_toolkit = CUDA_Runtime_jll.host_platform["cuda_local"] == "true"
-+    if local_toolkit
-+        using CUDA_Runtime_Discovery
-+        const CUDA_Runtime = CUDA_Runtime_Discovery
-+    else
-+        using CUDA_Runtime_jll
-+        const CUDA_Runtime = CUDA_Runtime_jll
-+    end
-+
-+    import CUDA_Compiler_jll
-+    const local_compiler = CUDA_Compiler_jll.host_platform["cuda_local"] == "true"
-+
-+    if local_compiler
-+        using CUDA_Runtime_Discovery
-+        const CUDA_Compiler = CUDA_Runtime_Discovery
-+    else
-+        const CUDA_Compiler = CUDA_Compiler_jll
-+    end
-+
-+    import NVPTX_LLVM_Backend_jll
-+end
- 
+-
  using Libdl
  
-@@ -135,6 +139,8 @@ export CUDABackend
+ using Printf
+@@ -135,6 +152,8 @@ export CUDABackend
  
  include("resources/sealed.jl")
  

@@ -2,6 +2,10 @@
 using CUDACore, GPUCompiler, JuliaC
 
 @assert !GPUCompiler.RUNTIME_CODEGEN
+@assert CUDACore.local_toolkit === false
+@assert CUDACore.local_compiler === false
+@assert CUDACore.CUDA_Runtime === nothing
+@assert CUDACore.CUDA_Compiler === nothing
 @assert CUDACore.functional(true)
 for name in (:CUDA_Runtime_jll, :CUDA_Compiler_jll, :NVPTX_LLVM_Backend_jll)
     @assert !isdefined(CUDACore, name)

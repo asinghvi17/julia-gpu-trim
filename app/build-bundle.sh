@@ -15,12 +15,12 @@ set +e
 start=$(date +%s)
 timeout 40m "${JULIA[@]}" --startup-file=no --project="$PROJECT" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
     --output-exe "$program-bundled" --bundle "$bundle" "${artifact_flags[@]}" \
-    --experimental --trim=safe --project "$PROJECT" "$ROOT/app/$program-bundle.jl" \
+    --verbose --experimental --trim=safe --project "$PROJECT" "$ROOT/app/$program-bundle.jl" \
     > "$ROOT/logs/$label.log" 2>&1
 code=$?
 printf '%s\n' "$code" > "$ROOT/logs/$label.log.exit"
 summary=$(grep -o 'Trim verify finished with [0-9]* errors\?, [0-9]* warnings\?' "$ROOT/logs/$label.log" | tail -1)
-errors=0; warnings=0
+errors=unknown; warnings=unknown
 if [[ -n $summary ]]; then
     errors=$(sed -E 's/.*with ([0-9]+) error.*/\1/' <<<"$summary")
     warnings=$(sed -E 's/.*, ([0-9]+) warning.*/\1/' <<<"$summary")

@@ -19,15 +19,29 @@ def run(args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
 
-for program in programs:
+def wait_for_memory(label):
     # Use MemFree, a stricter guard than MemAvailable, to share the box conservatively.
     while True:
         memory = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
         free = int(memory["MemFree"].split()[0]) * 1024
         if free >= 6 * 1024**3:
-            break
-        print(f"{program}: waiting for 6 GiB free memory (free={free})", flush=True)
+            return free
+        print(f"{label}: waiting for 6 GiB free memory (free={free})", flush=True)
         time.sleep(30)
+
+
+# Distinct processes preserve the core-only no-toolkit assertion and exercise the
+# ordinary downstream package precompile/load path with runtime_codegen=false.
+project = os.environ.get("PROJECT", str(root / "work/environment"))
+for probe in ("tools/test-s8.jl", "tools/test-s8-load.jl", "app/test-cache.jl"):
+    wait_for_memory(probe)
+    run(["julia", "+1.13", "--startup-file=no", f"--project={project}", probe],
+        env={**os.environ, "JULIA_NUM_PRECOMPILE_TASKS": "1", "JULIA_PKG_PRECOMPILE_AUTO": "0"})
+
+
+
+for program in programs:
+    free = wait_for_memory(program)
     label = "s8-" + program
     bundle = root / "outputs" / label
     if bundle.exists():
@@ -39,6 +53,16 @@ for program in programs:
     counts = re.fullmatch(r"exit=(\d+) errors=(\d+) warnings=(\d+) seconds=(\d+)", summary)
     if counts is None or counts.groups()[:3] != ("0", "0", "0"):
         raise RuntimeError(summary)
+    log = (root / "logs" / f"{label}.log").read_text()
+    evidence = {name: needle in log for name, needle in {
+        "precompile_invoked": "Pkg.instantiate(); Pkg.precompile()",
+        "fresh_nonincremental_compile": "--output-incremental=no",
+        "compilation_timed": "Compilation took ",
+        "object_size_reported": "Image size: ",
+        "link_invoked": "-ljulia",
+    }.items()}
+    if not all(evidence.values()):
+        raise RuntimeError(f"Missing full-build evidence: {evidence}")
     for phase in ("unstripped", "stripped"):
         if phase == "stripped":
             for path in sorted(bundle.rglob("*")):
@@ -49,7 +73,7 @@ for program in programs:
                         run(["strip", "--strip-debug", str(path)])
         run(["python3", "tools/s8-measure.py", str(bundle),
              f"docs/s8/{program}-{phase}.json"])
-    record = {"program": program, "build": summary, "free_bytes_before_build": free, "runs": []}
+    record = {"program": program, "build": summary, "free_bytes_before_build": free, "full_build_evidence": evidence, "runs": []}
     for gpu in (0, 1):
         print(f"{program}: GPU {gpu}", flush=True)
         result = run(["bash", "app/run-gpu.sh", str(bundle / "bin" / f"{program}-bundled")],

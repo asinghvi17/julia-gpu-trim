@@ -5,6 +5,16 @@ include("device.jl")
 
 @testset "Native handles are bound to runtime contexts" begin
     select_pocl_cpu()
+    dev = OpenCL.cl.device()
+    available = OpenCL.device_features(dev)
+    # Select a real registered feature absent on this POCL device.
+    missing = first(f for f in OpenCL.FEATURES
+                    if available & OpenCL.feature_bit(f.name) == 0)
+    incompatible = OpenCL.AOTImage(SPIRV, IMAGE.entry;
+        profile=OpenCL.AOTDeviceProfile(; features=OpenCL.feature_bit(missing.name)))
+    @test_throws OpenCL.AOTCapabilityError OpenCL.aot_check_device(incompatible, dev)
+    @test isempty(incompatible.handles())
+    @test OpenCL.compilations[] == 0
     ctx1 = OpenCL.cl.context()
     k1 = OpenCL.clfunction(DESC.f, DESC.tt; DESC.options...)
     @test OpenCL.clfunction(DESC.f, DESC.tt; DESC.options...).fun === k1.fun

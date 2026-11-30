@@ -16,6 +16,12 @@ include("register.jl")
     @test !OpenCL.cl.initialized[]
     @test_throws ArgumentError OpenCL.AOTImage(UInt8[], IMAGE.entry)
     @test_throws ArgumentError OpenCL.AOTImage(SPIRV, "nonexistent_entry")
+    @test_throws ArgumentError OpenCL.AOTImage(SPIRV, IMAGE.entry; device_rng=true)
+    @test !IMAGE.device_rng
+    @test IMAGE.versions == META["versions"]
+    @test_throws OpenCL.AOTCapabilityError OpenCL.aot_check_il_version(IMAGE, "SPIR-V_1.2")
+    @test_throws OpenCL.AOTCapabilityError OpenCL.aot_check_il_version(IMAGE, "")
+    @test isnothing(OpenCL.aot_check_il_version(IMAGE, "SPIR-V_1.2 SPIR-V_1.4"))
     truncated = SPIRV[1:end-1]
     @test_throws ArgumentError OpenCL.AOTImage(truncated, IMAGE.entry)
     corrupt = copy(SPIRV)

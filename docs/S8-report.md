@@ -314,3 +314,26 @@ No toolkit artifacts or bundle outputs are retained in task scratch.
 * Sealed `runtime_version()` / `compiler_version()` retain explicit `ErrorException`
   diagnostics. A typed missing-toolkit error is an upstream API refinement, separate
   from the typed AOT driver/capability error implemented here.
+
+## GPU revalidation after LLVM startup fix
+
+Revalidated `dbb774014bcee268123921fa89595020f1ad57c7` on 2026-11-30 with
+`julia +1.13` (1.13.3), NVIDIA driver 615.71.09, and both RTX A5000s (devices 0 and 1).
+Fresh sources were prepared with `tools/setup.jl work --s8` and, separately,
+`tools/setup.jl work/cut` for the default CUT path, using the shared default depot.
+
+* `python3 tools/validate-s8.py`: all six `--bundle --trim=safe` builds returned
+  0 errors / 0 warnings, and all 12 GPU runs passed. Every bundle was removed.
+  Its prerequisite tests passed: `tools/test-trim-audit.jl`, `tools/test-s8.jl`,
+  `tools/test-s8-load.jl` (sealed `using CUDA, cuBLAS`), and `app/test-cache.jl`,
+  including typed driver/capability rejections and legacy three-argument registration.
+* `app/test-jit.jl` in `work/jit-env` passed on each GPU: ordinary `@cuda`, KA,
+  and broadcast compilation and numerical checks without registrations.
+* Default non-S8 CUT: `app/build.sh` built the six `p2-*-local.jl` programs
+  (`aot`, `ka`, `broadcast`, `all`, `errors`, `release-failure`) with `--trim=safe`,
+  each reporting exit 0 and 0 errors / 0 warnings. All 12 runs through
+  `app/run-gpu.sh` passed across devices 0 and 1, covering LLVM startup and the
+  statically excluded S8 compatibility branch in CUT's error program.
+
+No code changes were needed. Builds and precompiles ran serially; CUT builds waited
+while free memory was below 6 GB. No bundle outputs or binaries are committed.

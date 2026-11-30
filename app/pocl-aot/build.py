@@ -15,7 +15,11 @@ def main():
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--label", default="pocl-aot")
+    parser.add_argument("--memory-wait-seconds", type=int, default=300,
+                        help="maximum time to wait for 6 GiB available memory (default: 300)")
     args = parser.parse_args()
+    if args.memory_wait_seconds < 0:
+        parser.error("--memory-wait-seconds must be nonnegative")
     root = args.root.resolve()
     project = root / "environment"
     build = root / "build" / args.label
@@ -32,9 +36,14 @@ def main():
     available = next(int(line.split()[1]) * 1024
                      for line in Path("/proc/meminfo").read_text().splitlines()
                      if line.startswith("MemAvailable:"))
+    deadline = time.monotonic() + args.memory_wait_seconds
     while available < 6 * 1024**3:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(f"Timed out waiting for 6 GiB of available memory after "
+                               f"{args.memory_wait_seconds:g}s; available={available / 1024**3:.2f} GiB")
         print("Waiting for 6 GiB of available memory", flush=True)
-        time.sleep(30)
+        time.sleep(min(30, remaining))
         available = next(int(line.split()[1]) * 1024
                          for line in Path("/proc/meminfo").read_text().splitlines()
                          if line.startswith("MemAvailable:"))

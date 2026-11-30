@@ -1,0 +1,58 @@
+Rationale: Let `DataRef` optionally carry a typed finalizer, keeping the untyped layout as the default.
+
+--- a/src/host/abstractarray.jl
++++ b/src/host/abstractarray.jl
+@@ -20,9 +20,9 @@
+ 
+ # shared, reference-counted state. `cached` is set while an allocation cache owns the data
+ # and may hand it out again (see `is_cached_storage`).
+-mutable struct RefCounted{D}
++mutable struct RefCounted{D,F}
+   obj::D
+-  finalizer
++  finalizer::F
+   count::Threads.Atomic{Int}
+   cached::Bool
+ end
+@@ -58,16 +58,19 @@
+ # while only lowering the reference count of the underlying data once.
+ # `cached` marks the allocation cache's own reference, whose release the cache performs;
+ # references derived from it with `copy` share the data but are released as usual.
+-mutable struct DataRef{D}
+-    rc::RefCounted{D}
++mutable struct DataRef{D,F}
++    rc::RefCounted{D,F}
+     freed::Bool
+     cached::Bool
+ end
+ 
+-function DataRef(finalizer, ref::D) where {D}
+-    rc = RefCounted{D}(ref, finalizer, Threads.Atomic{Int}(1), false)
+-    DataRef{D}(rc, false, false)
++# `F` is the type of the finalizer. The default, `Any`, is the untyped layout; a concrete
++# `F` lets statically compiled code resolve the finalizer call.
++function DataRef{D,F}(finalizer, ref::D) where {D,F}
++    rc = RefCounted{D,F}(ref, finalizer, Threads.Atomic{Int}(1), false)
++    DataRef{D,F}(rc, false, false)
+ end
++DataRef(finalizer, ref::D) where {D} = DataRef{D,Any}(finalizer, ref)
+ DataRef(ref; kwargs...) = DataRef(nothing, ref; kwargs...)
+ 
+ Base.sizeof(ref::DataRef) = sizeof(ref.rc[])
+@@ -79,14 +82,14 @@
+     ref.rc[]
+ end
+ 
+-function Base.copy(ref::DataRef{D}) where {D}
++function Base.copy(ref::DataRef{D,F}) where {D,F}
+     if ref.freed
+         throw(ArgumentError("Attempt to copy a freed reference."))
+     end
+     retain(ref.rc)
+     # copies of cached references are not managed by the cache, so
+     # we need to mark them as such to make sure their refcount can drop.
+-    return DataRef{D}(ref.rc, false, false)
++    return DataRef{D,F}(ref.rc, false, false)
+ end
+ 
+ function unsafe_free!(ref::DataRef)

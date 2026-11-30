@@ -1,0 +1,2 @@
+url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.0.tar.gz"
+sha256 = "a890bd116c201d9ec8ad5937d678f165d11e039c5f479c9c82b37a55a2d5ad5b"

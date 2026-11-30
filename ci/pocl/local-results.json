@@ -1,0 +1,109 @@
+{
+  "input_sha256": "b55260f2c08003ea26c13ddbd98c7725d83e8a63429b1e1b34614dbd1de5d5d1",
+  "julia": "1.13.3",
+  "platform": "Linux x86_64 CPU only",
+  "local_precompile_tasks": 1,
+  "phases": {
+    "jit": [
+      {
+        "name": "ka-opencl-kernels",
+        "exit": 0,
+        "seconds": 13.06
+      },
+      {
+        "name": "lifecycle-jit",
+        "exit": 0,
+        "seconds": 2.49
+      },
+      {
+        "name": "pocl-probe-jit",
+        "exit": 0,
+        "seconds": 1.45
+      }
+    ],
+    "compiler": [
+      {
+        "name": "gpucompiler-upstream",
+        "exit": 0,
+        "seconds": 67.12
+      }
+    ],
+    "sealed": [
+      {
+        "name": "lifecycle-sealed",
+        "exit": 0,
+        "seconds": 3.26
+      },
+      {
+        "name": "test-cache",
+        "exit": 0,
+        "seconds": 2.07
+      },
+      {
+        "name": "test-ka-cache",
+        "exit": 0,
+        "seconds": 2.48
+      },
+      {
+        "name": "test-memo",
+        "exit": 0,
+        "seconds": 2.97
+      },
+      {
+        "name": "release-failure",
+        "exit": 0,
+        "seconds": 2.1
+      },
+      {
+        "name": "cache-miss",
+        "exit": 0,
+        "seconds": 2.94
+      }
+    ],
+    "trim": [
+      {
+        "name": "release-failure",
+        "exit": 0,
+        "seconds": 94.19,
+        "errors": 0,
+        "warnings": 0
+      },
+      {
+        "name": "release-failure-binary",
+        "exit": 0,
+        "seconds": 0.25
+      },
+      {
+        "name": "cache-miss",
+        "exit": 0,
+        "seconds": 9.45,
+        "errors": 0,
+        "warnings": 0
+      },
+      {
+        "name": "cache-miss-binary",
+        "exit": 0,
+        "seconds": 0.25
+      },
+      {
+        "name": "ka-pocl",
+        "exit": 1,
+        "seconds": 10.16,
+        "errors": 445,
+        "warnings": 4
+      }
+    ],
+    "setup": [
+      {
+        "name": "apply-cut",
+        "exit": 0,
+        "seconds": 9.85
+      },
+      {
+        "name": "add-pocl",
+        "exit": 0,
+        "seconds": 3.03
+      }
+    ]
+  }
+}

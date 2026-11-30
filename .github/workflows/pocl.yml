@@ -1,0 +1,62 @@
+name: POCL CPU compatibility and trim metrics
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pocl-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pocl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JULIA_NUM_PRECOMPILE_TASKS: '2'
+      JULIA_PKG_PRECOMPILE_AUTO: '0'
+      CUDA_VISIBLE_DEVICES: ''
+      POCL_MAX_PTHREAD_COUNT: '2'
+    steps:
+      - uses: actions/checkout@v6
+      # A juliaup launcher is required: every lane invocation uses julia +1.13.
+      - uses: julia-actions/install-juliaup@v3
+        with:
+          channel: '1.13'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.julia/artifacts
+            ~/.julia/compiled
+          key: ${{ runner.os }}-pocl-julia-1.13-${{ hashFiles('environment/*.toml', 'patches/cuda/*.patch', 'tools/setup.jl', 'ci/pocl/setup.jl') }}
+          restore-keys: |
+            ${{ runner.os }}-pocl-julia-1.13-
+      - name: Apply CUT releases and add CPU backends
+        # Only the hosted runner's disposable per-package source snapshots need
+        # a CI commit identity. Local runs keep the caller's configured identity.
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: python3 ci/pocl/run.py setup --root "${{ runner.temp }}/pocl-work"
+      - name: Default JIT KA and GPUArrays on POCL CPUs
+        run: python3 ci/pocl/run.py jit --root "${{ runner.temp }}/pocl-work"
+      - name: Upstream GPUCompiler native and SPIR-V tests
+        run: python3 ci/pocl/run.py compiler --root "${{ runner.temp }}/pocl-work"
+      - name: Sealed driver-free lifecycle and cache tests
+        run: python3 ci/pocl/run.py sealed --root "${{ runner.temp }}/pocl-work"
+      - name: Serial trim builds and verifier regression gate
+        run: python3 ci/pocl/run.py trim --root "${{ runner.temp }}/pocl-work"
+      - name: Retain small diagnostic logs and measured metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocl-results
+          path: ${{ runner.temp }}/pocl-work/results
+          if-no-files-found: warn
+          retention-days: 7

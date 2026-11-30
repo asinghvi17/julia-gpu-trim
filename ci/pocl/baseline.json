@@ -1,0 +1,20 @@
+{
+  "julia": "1.13.3",
+  "julia_c": "0.3.12",
+  "mode": "runtime_codegen=false",
+  "architecture": "x86_64-linux-gnu",
+  "probes": {
+    "release-failure": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "cache-miss": {
+      "errors": 0,
+      "warnings": 0
+    },
+    "ka-pocl": {
+      "errors": 445,
+      "warnings": 4
+    }
+  }
+}

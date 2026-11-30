@@ -1,0 +1,1221 @@
+Rationale: Serve enrolled cubins through ordinary CUDA APIs, with one finite dispatcher for asynchronous cleanup, context restoration and real errors.
+
+--- a/lib/cudadrv/context.jl
++++ b/lib/cudadrv/context.jl
+@@ -441,7 +441,7 @@
+                     enable_peer_access(context(dst))
+                     peer_access[][src_idx, dst_idx] = 1
+                 catch err
+-                    if err.code == CUDACore.CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED
++                    if err isa CuError && err.code == CUDACore.CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED
+                         @warn "Peer-to-peer access between $src and $dst was unexpectedly already enabled"
+                         CUDACore.peer_access[][src_idx, dst_idx] = 1
+                     else
+--- a/lib/cudadrv/execution.jl
++++ b/lib/cudadrv/execution.jl
+@@ -155,7 +155,8 @@
+     end
+ end
+ 
+-@noinline function diagnose_launch_failure(f::CuFunction, err; blockdim, threaddim,
++# (the exception is not specialized on, so that the call resolves in a sealed image)
++@noinline function diagnose_launch_failure(f::CuFunction, @nospecialize(err); blockdim, threaddim,
+                                            clusterdim, shmem)
+     if !isa(err, CuError) || !in(err.code, [ERROR_INVALID_VALUE,
+                                             ERROR_LAUNCH_OUT_OF_RESOURCES])
+@@ -240,7 +241,7 @@
+ 
+ # convert the argument values to match the kernel's signature (specified by the user)
+ # (this mimics `lower-ccall` in julia-syntax.scm)
+-@inline @generated function convert_arguments(f::Function, ::Type{tt}, args::Tuple) where {tt}
++@inline @generated function convert_arguments(f::F, ::Type{tt}, args::Tuple) where {F<:Function,tt}
+     types = tt.parameters
+     n = fieldcount(args)
+ 
+--- a/lib/cudadrv/module.jl
++++ b/lib/cudadrv/module.jl
+@@ -102,6 +102,16 @@
+         return obj
+     end
+ 
++    # A sealed cubin load needs no JIT option dictionary or log decoding.
++    function CuModule(data::Vector{UInt8}, ::Val{:aot})
++        handle_ref = Ref{CUmodule}()
++        GC.@preserve data cuModuleLoadData(handle_ref, pointer(data))
++        ctx = current_context()::CuContext
++        obj = new(handle_ref[], ctx, true)
++        resource_finalizer(unsafe_unload!, obj; ctx)
++        return obj
++    end
++
+     global function Base.unsafe_wrap(::Type{CuModule}, handle::CUmodule; ctx::CuContext,
+                                      own::Bool=false)
+         obj = new(handle, ctx, own)
+--- a/lib/cudadrv/state.jl
++++ b/lib/cudadrv/state.jl
+@@ -64,7 +64,7 @@
+ end
+ 
+ # get or create the task local state
+-function task_local_state!(args...)
++function task_local_state!(args::Vararg{Any,N}) where {N}
+     tls = task_local_storage()
+     if haskey(tls, :CUDA)
+         @inbounds(tls[:CUDA])::TaskLocalState
+@@ -175,18 +175,23 @@
+     disposal_stream(ctx)    # see `prepare_cuda_state`
+ end
+ 
+-@inline function context!(f::F, ctx::CuContext) where {F<:Function}
++# `context!(f, x, ctx)` calls `f(x)` instead of a closure: asynchronous cleanup only knows
++# the type of a release action after dispatching on it, and a closure over it would nest
++# types one level deeper than inference follows through the recursive cleanup call graph.
++@inline context!(f::F, ctx::CuContext) where {F<:Function} = context!(call_nullary, f, ctx)
++call_nullary(f::F) where {F} = f()
++@inline function context!(f::F, x::X, ctx::CuContext) where {F,X}
+     state = task_local_state()
+     if state === nothing
+         context!(ctx)
+         try
+-            return f()
++            return f(x)
+         finally
+             # the task didn't use CUDA before, so let it start over
+             delete!(task_local_storage(), :CUDA)
+         end
+     elseif state.context == ctx
+-        return f()
++        return f(x)
+     end
+ 
+     # restore the task's stream too, which may not be a pooled one (see `stream!`)
+@@ -194,7 +199,7 @@
+     old_stream = state.streams[devidx]
+     old_ctx = context!(ctx)::CuContext
+     try
+-        f()
++        f(x)
+     finally
+         context!(old_ctx)
+         state.streams[devidx] = old_stream
+@@ -235,7 +240,7 @@
+                maxlog=1, _id=devidx)
+     end
+     # or not among the capabilities ptxas can target.
+-    if !in(capability(dev), ptxas_compat().cap)
++    if GPUCompiler.RUNTIME_CODEGEN && !in(capability(dev), ptxas_compat().cap)
+         @warn("""Your $(name(dev)) GPU (compute capability $(capability(dev).major).$(capability(dev).minor)) is not fully supported by CUDA $(compiler_version().major).$(compiler_version().minor).
+                  Some functionality may be broken. Ensure you are using the latest version of CUDA.jl in combination with an up-to-date NVIDIA driver.
+                  If that does not help, please file an issue to add support for the latest CUDA toolkit.""",
+@@ -288,7 +293,7 @@
+     dev
+ end
+ 
+-function device!(f::Function, dev::CuDevice)
++function device!(f::F, dev::CuDevice) where {F<:Function}
+     ctx = context(dev)
+     context!(f, ctx)
+ end
+--- a/lib/cudadrv/synchronization.jl
++++ b/lib/cudadrv/synchronization.jl
+@@ -53,9 +53,10 @@
+         drain_retired(ALLOC_DRAIN_LIMIT)
+ 
+         if nonblocking
+-            ctx = obj isa CuContext ? obj : obj.ctx === nothing ? context() : obj.ctx
++            ctx = (obj isa CuContext ? obj : obj.ctx === nothing ? context() : obj.ctx)::CuContext
+             res = cooperative_wait(worker_synchronize, (obj, ctx);
+-                                   isdone = pollable ? worker_isdone : nothing, spin)
++                                   isdone = pollable ? worker_isdone : nothing, spin,
++                                   static=Val(!GPUCompiler.RUNTIME_CODEGEN))
+             if res === nothing && pollable
+                 synchronize_completed(obj)
+             else
+--- a/lib/cudadrv/types.jl
++++ b/lib/cudadrv/types.jl
+@@ -20,6 +20,10 @@
+     z::Cuint
+ end
+ 
++# (spelled out, as the default struct printer is reflective and does not resolve statically)
++Base.show(io::IO, dims::CuDim3) =
++    print(io, "CuDim3(", repr(dims.x), ", ", repr(dims.y), ", ", repr(dims.z), ")")
++
+ CuDim3(dims::Integer)             = CuDim3(dims,    Cuint(1), Cuint(1))
+ CuDim3(dims::NTuple{1,<:Integer}) = CuDim3(dims[1], Cuint(1), Cuint(1))
+ CuDim3(dims::NTuple{2,<:Integer}) = CuDim3(dims[1], dims[2],  Cuint(1))
+--- a/lib/cudadrv/version.jl
++++ b/lib/cudadrv/version.jl
+@@ -35,7 +35,14 @@
+ "hybrid" runtime and reports the driver's version rather than the loaded toolkit's.
+ """
+ function runtime_version()
+-    @memoize begin
++    version = _runtime_version()
++    version isa VersionNumber ? version : throw(version)
++end
++
++# (total: a failure is cached and rethrown by every call, instead of the generic error that
++# `OncePerProcess` reports for a failed initializer)
++function init_runtime_version()
++    try
+         @static if Sys.iswindows()
+             # Read the cudart DLL's PE VS_FIXEDFILEINFO via Win32. NVIDIA encodes the
+             # toolkit major.minor in the low 16 bits of dwFileVersionLS as a decimal MMm0
+@@ -74,8 +81,11 @@
+             minor, patch = divrem(ver, 10)
+             VersionNumber(major, minor, patch)
+         end
+-    end::VersionNumber
++    catch err
++        err
++    end
+ end
++const _runtime_version = Base.OncePerProcess{Union{VersionNumber,Exception}}(init_runtime_version)
+ 
+ """
+     CUDA.set_runtime_version!([version::VersionNumber]; [local_toolkit::Bool])
+@@ -148,7 +158,13 @@
+ Derived by parsing `ptxas --version`.
+ """
+ function compiler_version()
+-    @memoize begin
++    version = _compiler_version()
++    version isa VersionNumber ? version : throw(version)
++end
++
++# (total, see `init_runtime_version`)
++function init_compiler_version()
++    try
+         CUDA_Compiler.is_available() ||
+             error("""No CUDA compiler is available for the selected CUDA version and platform.
+                      Select a version with matching artifacts using `CUDA.set_runtime_version!`,
+@@ -160,8 +176,11 @@
+         VersionNumber(parse(Int, m.captures[3]),
+                       parse(Int, m.captures[4]),
+                       parse(Int, m.captures[5]))
+-    end::VersionNumber
++    catch err
++        err
++    end
+ end
++const _compiler_version = Base.OncePerProcess{Union{VersionNumber,Exception}}(init_compiler_version)
+ 
+ 
+ ## helpers
+--- a/src/CUDACore.jl
++++ b/src/CUDACore.jl
+@@ -109,6 +109,7 @@
+ # compiler implementation
+ include("compiler/compilation.jl")
+ include("compiler/execution.jl")
++include("compiler/aot.jl")
+ include("compiler/exceptions.jl")
+ 
+ # graphs
+@@ -132,6 +133,8 @@
+ import .CUDAKernels: CUDABackend
+ export CUDABackend
+ 
++include("resources/sealed.jl")
++
+ include("precompile.jl")
+ 
+ end
+--- a/src/CUDAKernels.jl
++++ b/src/CUDAKernels.jl
+@@ -119,6 +119,18 @@
+     KI.Kernel(backend, CompiledKernel(kernel, f))
+ end
+ 
++# the exact specialization a launch of `obj` looks up in a sealed image's AOT cache
++function CUDACore.aot_signature(obj::KA.Kernel{CUDABackend}, args::Tuple; ndrange,
++                                launch=KA.NDLaunch{Int32}())
++    KA.uses_collectives(obj.f) &&
++        throw(ArgumentError("kernels using collectives cannot be enrolled with `aot_signature`"))
++    range, _, iterspace, _ = KA.launch_config(obj, ndrange, nothing)
++    ctx = KA.mkcontext(obj, range, iterspace, launch; subgroups=nothing)
++    _, tt = KA.prepare_arguments(obj.backend, obj.f, ctx, args)
++    options = (; obj.backend.always_inline, obj.backend.fastmath, KA.compiler_options(obj)...)
++    return (; f=cudaconvert(obj.f), tt, options=CUDACore.aot_options(options))
++end
++
+ # passes the arguments on as a tuple, like calling the `HostKernel` does
+ function KI.launch(obj::KI.Kernel{CUDABackend}, groups::Dims{3}, items::Dims{3},
+                    args::Tuple; kwargs...)
+--- a/src/array.jl
++++ b/src/array.jl
+@@ -71,8 +71,16 @@
+   end
+ end
+ 
++# a sealed image retains the type of the storage's finalizer, so that releasing it does not
++# dispatch dynamically; the default layout is kept otherwise
++const CuArrayDataRef{M} = GPUCompiler.RUNTIME_CODEGEN ? DataRef{Managed{M},Any} :
++  Union{DataRef{Managed{M},typeof(pool_free)}, DataRef{Managed{M},Returns{Nothing}},
++        DataRef{Managed{M},FreeMemoryOwner}, DataRef{Managed{M},FreeMemoryRegistration}}
++storage_ref(f::F, managed::Managed{M}) where {F,M} =
++  GPUCompiler.RUNTIME_CODEGEN ? DataRef(f, managed) : DataRef{Managed{M},F}(f, managed)
++
+ mutable struct CuArray{T,N,M} <: AbstractGPUArray{T,N}
+-  data::DataRef{Managed{M}}
++  data::CuArrayDataRef{M}
+ 
+   # the size of the data in memory, in bytes, excluding any selector bytes. arrays of
+   # isbits unions that don't start at the beginning of their memory (like views) add their
+@@ -93,7 +101,7 @@
+     end
+ 
+     data = GPUArrays.cached_alloc((CuArray, device(), M, bufsize)) do
+-        DataRef(pool_free, pool_alloc(M, bufsize))
++        storage_ref(pool_free, pool_alloc(M, bufsize))
+     end
+     obj = new{T,N,M}(data, maxsize, 0, dims)
+     array_finalizer(obj, data)
+@@ -113,13 +121,24 @@
+ # memory. as arrays are only released some time after being collected, the cache may have
+ # been invalidated by then (clearing the `cached` flag), so whether the array owns its memory
+ # is decided now: only if it has been resized in the meantime.
++struct CachedArrayRelease
++  # Only identity is tested; the saved reference is never called or inspected.
++  data::Any
++end
++(f::CachedArrayRelease)(a::CuArray) = (a.data === f.data || unsafe_free!(a); nothing)
++
+ function array_finalizer(obj::CuArray, data)
+-  if data.cached
+-    resource_finalizer(obj; blocking=false, ctx=nothing) do a
+-      a.data === data || unsafe_free!(a)
++  try
++    if data.cached
++      resource_finalizer(CachedArrayRelease(data), obj; blocking=false, ctx=nothing)
++    else
++      resource_finalizer(obj)
+     end
+-  else
+-    resource_finalizer(obj)
++  catch
++    # Construction transfers this reference to the array. If enrollment fails, return
++    # it through the normal asynchronous path; a cache-owned reference stays cached.
++    unsafe_free!(obj)
++    rethrow()
+   end
+   return obj
+ end
+@@ -302,7 +321,7 @@
+     throw(ArgumentError("Unknown memory type $M"))
+   end
+ 
+-  data = DataRef(own ? pool_free : Returns(nothing), Managed(mem))
++  data = storage_ref(own ? pool_free : Returns(nothing), Managed(mem))
+   CuArray{T,N}(data, dims)
+ end
+ # integer size input
+@@ -355,21 +374,13 @@
+     supports_hmm(device(ctx)) ||
+       throw(ArgumentError("Cannot wrap system memory as unified memory on your system"))
+     mem = UnifiedMemory(ctx, reinterpret(CuPtr{Nothing}, p), sz)
+-    DataRef(Managed(mem)) do managed
+-      # keep the owner alive until the GPU is done with its memory
+-      release_owner(owner, managed)
+-    end
++    storage_ref(FreeMemoryOwner(owner), Managed(mem))
+   elseif M == HostMemory
+     # register as device-accessible host memory
+     mem = context!(ctx) do
+       register_host_memory(p, sz, MEMHOSTREGISTER_DEVICEMAP)
+     end
+-    DataRef(Managed(mem)) do managed
+-      # unregistering can block, so it is deferred (see `release_registration`)
+-      release(managed) do managed
+-        release_registration(RetiredRegistration(managed.mem, false, owner))
+-      end
+-    end
++    storage_ref(FreeMemoryRegistration(owner), Managed(mem))
+   else
+     throw(ArgumentError("Cannot wrap system memory as $M"))
+   end
+@@ -574,7 +585,7 @@
+   end
+ end
+ @noinline alignment_error(T, ptr, align) =
+-  throw(ArgumentError("cannot use a $T array at $ptr in a kernel, which requires $align-byte alignment. Such arrays result from `reinterpret`ing a view that doesn't start at a multiple of the alignment, or from `unsafe_wrap`ping a less-aligned pointer; use `copy` to get an aligned array."))
++  throw(ArgumentError("cannot use a $T array at $(repr(UInt(ptr))) in a kernel, which requires $align-byte alignment. Such arrays result from `reinterpret`ing a view that doesn't start at a multiple of the alignment, or from `unsafe_wrap`ping a less-aligned pointer; use `copy` to get an aligned array."))
+ 
+ 
+ ## synchronization
+@@ -1069,7 +1080,7 @@
+     new_data = context!(context(A)) do
+       mem = pool_alloc(memory_type(A), bufsize)
+       ptr = convert(CuPtr{T}, mem)
+-      DataRef(pool_free, mem)
++      storage_ref(pool_free, mem)
+     end
+ 
+     # replace the data with a new one. this 'unshares' the array.
+--- /dev/null
++++ b/src/compiler/aot.jl
+@@ -0,0 +1,78 @@
++# Sealed-image prototype, deliberately independent of runtime compiler reflection.
++# The application registers an exact (callable type, converted tuple, options)
++# specialization at build time. New methods/worlds require rebuilding the image.
++struct AOTImage
++    image::Vector{UInt8}
++    entry::String
++    arch::VersionNumber
++    # Runtime handles are created on the deployment GPU, never serialized from capture.
++    kernels::Vector{Tuple{CuContext,CuFunction,KernelState}}
++end
++
++# `image` is a cubin assembled from the kernel `F(::TT...)`. Its entry name and SM version
++# are taken from the object itself, so neither can disagree with the registered signature.
++function AOTImage(::Type{F}, ::Type{TT}, image::Vector{UInt8}) where {F,TT}
++    (length(image) > 0x34 && view(image, 1:4) == b"\x7fELF") ||
++        error("AOT registry requires a compiled ELF cubin, not PTX")
++    entry = GPUCompiler.mangle_sig(Tuple{F, TT.parameters...})
++    found = findfirst(codeunits(entry), image)
++    (found !== nothing && image[last(found) + 1] == 0x0) ||
++        error("the cubin does not define the kernel $entry")
++    # the SM version is in bits 8-15 of `e_flags` (at 0x30 of an ELF64 header, 0x24 of ELF32)
++    sm = Int(image[(image[5] == 2 ? 0x30 : 0x24) + 2])
++    AOTImage(image, entry, VersionNumber(divrem(sm, 10)...),
++             Tuple{CuContext,CuFunction,KernelState}[])
++end
++
++# a request for a kernel that the build did not enroll
++struct AOTCacheMiss <: Exception
++    f::Type
++    tt::Type
++    options::NamedTuple
++end
++Base.showerror(io::IO, ::AOTCacheMiss) =
++    print(io, "AOT kernel cache miss; runtime GPU compilation is disabled")
++
++# Override this method for each concrete signature/options enrolled by the build, with the
++# options as returned by `aot_options` (see `aot_signature` for `@kernel` kernels).
++aot_image(::Type{F}, ::Type{TT}, options::NamedTuple) where {F,TT} =
++    throw(AOTCacheMiss(F, TT, options))
++
++# the options a launch looks up: sorted by name, and without the kernel name, which only
++# labels generated code
++@generated function aot_options(options::NamedTuple{names}) where {names}
++    keep = Tuple(sort!([name for name in names if name !== :name]))
++    :(NamedTuple{$keep}(options))
++end
++
++"""
++    aot_signature(obj::KernelAbstractions.Kernel{CUDABackend}, args::Tuple; ndrange)
++
++The specialization that launching `obj(args...; ndrange)` looks up in the AOT cache, as a
++named tuple `(; f, tt, options)` to enroll with `aot_image`. No GPU is needed: the arguments
++only contribute their types, so they may be null device arrays.
++"""
++function aot_signature end
++
++function aot_cufunction(f::F, ::Type{TT}, options::NamedTuple) where {F,TT}
++    image = aot_image(F, TT, aot_options(options))::AOTImage
++    cuda = active_state()
++    cap = capability(cuda.device)
++    # Baseline cubins support only the same SM major and a sufficient minor.
++    # Arch/family-accelerated targets and Tegra are outside this small prototype.
++    (cap.major == image.arch.major && cap >= image.arch) ||
++        error("No compatible AOT cubin for this GPU")
++    Base.@lock cufunction_lock begin
++        for (ctx, fun, state) in image.kernels
++            ctx === cuda.context && return HostKernel{F,TT}(f, fun, state)
++        end
++        mod = CuModule(image.image, Val(:aot))
++        fun = CuFunction(mod, image.entry)
++        state = KernelState(create_exceptions!(mod), UInt32(0))
++        # Host handle lifetime is tied to this process and context.
++        if ccall(:jl_generating_output, Cint, ()) != 1
++            push!(image.kernels, (cuda.context, fun, state))
++        end
++        return HostKernel{F,TT}(f, fun, state)
++    end
++end
+--- a/src/compiler/execution.jl
++++ b/src/compiler/execution.jl
+@@ -517,7 +517,11 @@
+         elseif memory isa Managed{HostMemory}
+             f(memory)
+         else
+-            f(memory)
++            if GPUCompiler.RUNTIME_CODEGEN
++                f(memory)
++            else
++                throw(ArgumentError("Memory kind is not enrolled in the sealed managed-memory registry"))
++            end
+         end
+     end
+ end
+@@ -541,6 +545,7 @@
+ 
+ # (not specialized, nor inferred for the arguments, as it would be compiled for every
+ # kernel, but only used by tasks that are part of a capture)
++@static if GPUCompiler.RUNTIME_CODEGEN
+ @noinline Base.@nospecializeinfer function scoped_kernel_launch(
+         @nospecialize(backend), @nospecialize(kernel), @nospecialize(arguments), managed;
+         kwargs...)
+@@ -552,6 +557,20 @@
+         end
+     end
+ end
++else
++# Sealed images must retain the enrolled kernel and argument types through capture.
++@noinline function scoped_kernel_launch(
++        backend::B, kernel::K, arguments::A, managed;
++        kwargs...) where {B,K,A}
++    target_stream = haskey(kwargs, :stream) ? kwargs[:stream] : stream()
++    capture_submission(target_stream) do
++        isempty(managed) && return kernel_launch(backend, kernel, arguments; kwargs...)
++        with_managed(managed; stream=target_stream) do
++            kernel_launch(backend, kernel, arguments; kwargs...)
++        end
++    end
++end
++end
+ 
+ # convert CUDA host pointers to device pointers
+ # TODO: use ordinary ptr?
+@@ -830,6 +849,9 @@
+ when function changes, or when different types or keyword arguments are provided.
+ """
+ function cufunction(f::F, tt::TT=Tuple{}; kwargs...) where {F,TT}
++    if !GPUCompiler.RUNTIME_CODEGEN
++        return aot_cufunction(f, tt, values(kwargs))
++    end
+     kw = values(kwargs)
+     fun, state = GPUCompiler.cached_lookup(KernelLinker(F, tt, kw),
+                                            Tuple{CuFunction,KernelState}, F, tt,
+--- a/src/initialization.jl
++++ b/src/initialization.jl
+@@ -6,6 +6,9 @@
+ #      `functional()` API that allows checking for successfull initialization.
+ # TODO: once we have conditional dependencies, remove this complexity and have __init__ fail
+ 
++# Set from the selected driver JLL at runtime, but its type is fixed.
++libcuda::String = ""
++
+ const _initialized = Ref{Bool}(false)
+ const _initialization_error = Ref{String}()
+ 
+@@ -64,7 +67,7 @@
+     # check that we have a driver. CUDA_Driver_jll defines `libcuda` on every platform,
+     # also where it ships no artifact, in which case it names the system driver; its
+     # `__init__` may have replaced it with a bundled forwards-compatible driver.
+-    global libcuda = CUDA_Driver_jll.libcuda
++    global libcuda = CUDA_Driver_jll.libcuda::String
+     if Libdl.dlopen(libcuda; throw_error=false) === nothing
+         _initialization_error[] = "CUDA driver not found"
+         return
+@@ -140,6 +143,11 @@
+     try
+         cuInit(0)
+     catch err
++        # Keep the known driver exception concrete in a sealed image; unexpected
++        # exceptions retain their original identity and traceback.
++        if !GPUCompiler.RUNTIME_CODEGEN && !(err isa CuError)
++            rethrow()
++        end
+         _initialization_error[] = "CUDA initialization failed: " * sprint(showerror, err)
+         return
+     end
+--- a/src/memory.jl
++++ b/src/memory.jl
+@@ -216,23 +216,22 @@
+     return parse(UInt, str)
+ end
+ 
+-function memory_limits()
+-  @memoize begin
+-    soft = if haskey(ENV, "JULIA_CUDA_SOFT_MEMORY_LIMIT")
+-      parse_limit(ENV["JULIA_CUDA_SOFT_MEMORY_LIMIT"])
+-    else
+-      UInt(0)
+-    end
++function init_memory_limits()
++  soft = if haskey(ENV, "JULIA_CUDA_SOFT_MEMORY_LIMIT")
++    parse_limit(ENV["JULIA_CUDA_SOFT_MEMORY_LIMIT"])
++  else
++    UInt(0)
++  end
+ 
+-    hard = if haskey(ENV, "JULIA_CUDA_HARD_MEMORY_LIMIT")
+-      parse_limit(ENV["JULIA_CUDA_HARD_MEMORY_LIMIT"])
+-    else
+-      UInt(0)
+-    end
++  hard = if haskey(ENV, "JULIA_CUDA_HARD_MEMORY_LIMIT")
++    parse_limit(ENV["JULIA_CUDA_HARD_MEMORY_LIMIT"])
++  else
++    UInt(0)
++  end
+ 
+-    (; soft, hard)
+-  end::NamedTuple{(:soft, :hard), Tuple{UInt,UInt}}
++  (; soft, hard)
+ end
++const memory_limits = Base.OncePerProcess{NamedTuple{(:soft, :hard), Tuple{UInt,UInt}}}(init_memory_limits)
+ 
+ function memory_limit_exceeded(bytes::Integer)
+   limit = memory_limits()
+--- a/src/resources/backends.jl
++++ b/src/resources/backends.jl
+@@ -159,7 +159,7 @@
+     else
+       # without support for freeing memory in stream order, `cuMemFree` is the only option,
+       # which waits for all running kernels. defer that until memory is reclaimed.
+-      defer_release(free, mem; ctx=mem.ctx, blocking=true)
++      discard(ReleaseAction(free, mem, mem.ctx, true))
+     end
+     owned_allocation && account!(memory_stats(mem.dev), -sizeof(mem))
+ end
+@@ -183,7 +183,7 @@
+   else
+     # imported memory may not have been allocated like we do, so isn't reused. freeing it
+     # waits for all running kernels to finish, so defer that until memory is reclaimed.
+-    defer_release(free, mem; ctx=mem.ctx, blocking=true)
++    discard(ReleaseAction(free, mem, mem.ctx, true))
+   end
+   owned_allocation && account!(_host_stats, -sizeof(mem))
+ end
+@@ -263,7 +263,7 @@
+ # waiting. otherwise, freed allocations are cached for reuse, and only released when
+ # reclaiming memory.
+ 
+-function try_create_pool(f)
++function try_create_pool(f::F) where {F}
+   try
+     f()
+   catch err
+@@ -275,39 +275,40 @@
+ 
+ pools_enabled() = get(ENV, "JULIA_CUDA_MEMORY_POOL", "cuda") == "cuda"
+ 
+-# a pool of pinned host memory, accessible from all devices
+-function host_pool()
+-  @memoize begin
++# a pool of pinned host memory, accessible from all devices. (total: like a failure to
++# create the pool, a failure to query the devices leaves host memory unpooled)
++function init_host_pool()
++  try_create_pool() do
+     supported = driver_version() >= v"13.0" && pools_enabled() &&
+                 all(devices()) do dev
+                   attribute(dev, DEVICE_ATTRIBUTE_HOST_MEMORY_POOLS_SUPPORTED) == 1
+                 end
+-    supported ? try_create_pool() do
+-      pool = CuMemoryPool(device(); location_type=CU_MEM_LOCATION_TYPE_HOST, location_id=0)
+-      access!(pool, collect(devices()), ACCESS_FLAGS_PROT_READWRITE)
+-      pool
+-    end : nothing
+-  end::Union{Nothing,CuMemoryPool}
++    supported || return nothing
++    pool = CuMemoryPool(device(); location_type=CU_MEM_LOCATION_TYPE_HOST, location_id=0)
++    access!(pool, collect(devices()), ACCESS_FLAGS_PROT_READWRITE)
++    pool
++  end
+ end
++const host_pool = Base.OncePerProcess{Union{Nothing,CuMemoryPool}}(init_host_pool)
+ 
+-# a pool of unified memory, without a preferred location
+-function unified_pool()
+-  @memoize begin
++# a pool of unified memory, without a preferred location (total, see `init_host_pool`)
++function init_unified_pool()
++  try_create_pool() do
+     supported = driver_version() >= v"13.0" && pools_enabled() &&
+                 all(devices()) do dev
+                   memory_pools_supported(dev) && concurrent_managed_access(dev)
+                 end
+-    supported ? try_create_pool() do
+-      pool = CuMemoryPool(device(); alloc_type=CU_MEM_ALLOCATION_TYPE_MANAGED,
+-                          location_type=CU_MEM_LOCATION_TYPE_NONE, location_id=0)
+-      # managed memory is accessible from every device regardless, but a managed pool
+-      # reports no access for any device, and compute-sanitizer then flags accesses from
+-      # devices other than the one the allocation was made on.
+-      access!(pool, collect(devices()), ACCESS_FLAGS_PROT_READWRITE)
+-      pool
+-    end : nothing
+-  end::Union{Nothing,CuMemoryPool}
++    supported || return nothing
++    pool = CuMemoryPool(device(); alloc_type=CU_MEM_ALLOCATION_TYPE_MANAGED,
++                        location_type=CU_MEM_LOCATION_TYPE_NONE, location_id=0)
++    # managed memory is accessible from every device regardless, but a managed pool
++    # reports no access for any device, and compute-sanitizer then flags accesses from
++    # devices other than the one the allocation was made on.
++    access!(pool, collect(devices()), ACCESS_FLAGS_PROT_READWRITE)
++    pool
++  end
+ end
++const unified_pool = Base.OncePerProcess{Union{Nothing,CuMemoryPool}}(init_unified_pool)
+ 
+ function alloc_from_pool(pool::CuMemoryPool, sz, stream::CuStream)
+   ptr = retry_reclaim(isnothing) do
+@@ -401,14 +402,7 @@
+       end
+     end
+     block === nothing && break
+-    attempt_release(ReleaseAction(block, nothing, true) do block
+-      # (freed along with its context, whose work has ended too)
+-      isvalid(block.mem.ctx) || return
+-      isvalid(block.idle.ctx) && synchronize(block.idle)
+-      context!(block.mem.ctx) do
+-        free(block.mem)
+-      end
+-    end)
++    attempt_release(ReleaseAction(free_cached_block!, block, nothing, true))
+   end
+   return
+ end
+@@ -455,3 +449,11 @@
+     unchecked_cuMemAdvise(mem, sizeof(mem), MEM_ADVISE_UNSET_ACCESSED_BY, dev.handle)
+   end
+ end
++
++function free_cached_block!(block::CachedBlock)
++  # (freed along with its context, whose work has ended too)
++  isvalid(block.mem.ctx) || return
++  isvalid(block.idle.ctx) && synchronize(block.idle)
++  context!(free, block.mem, block.mem.ctx)
++  return
++end
+--- a/src/resources/lifecycle.jl
++++ b/src/resources/lifecycle.jl
+@@ -67,7 +67,7 @@
+ end_capture() = (Threads.atomic_sub!(active_captures, 1); nothing)
+ 
+ # run `f`, which releases resources, unless a capture is in progress. returns whether it ran.
+-function releasing(f; blocking::Bool=false)
++function releasing(f::F; blocking::Bool=false) where {F}
+   GC.in_finalizer() && return false
+   @lock capture_lock begin
+     active_captures[] == 0 || return false
+@@ -128,8 +128,9 @@
+ the process exits. The callers remain responsible for keeping `obj` alive while the GPU uses
+ it, and for not cleaning it up twice when also releasing it explicitly.
+ """
+-function resource_finalizer(f, obj; blocking::Bool=true,
+-                            ctx::Union{Nothing,CuContext}=context())
++function resource_finalizer(f::F, obj::T; blocking::Bool=true,
++                            ctx::Union{Nothing,CuContext}=context()) where {F,T}
++  GPUCompiler.RUNTIME_CODEGEN || aot_check_enrolled(ReleaseAction(f, obj, ctx, blocking))
+   finalizer(obj) do obj
+     retire!(ReleaseAction(f, obj, ctx, blocking))
+   end
+@@ -138,30 +139,49 @@
+ 
+ # for CUDACore's own types, which implement `release_now` (it must not wait for the GPU)
+ function resource_finalizer(obj)
++  GPUCompiler.RUNTIME_CODEGEN || aot_check_enrolled(obj)
+   finalizer(retire!, obj)
+   return obj
+ end
+ 
+-function defer_release(f, obj; blocking=false, ctx=nothing)
++function defer_release(f::F, obj::T; blocking=false, ctx=nothing) where {F,T}
+   discard(ReleaseAction(f, obj, ctx, blocking))
+   return
+ end
+ 
+-destroy_later(f, obj) = defer_release(f, obj; blocking=true)
++# `discard` of a blocking action only ever holds or retires it, but spelled through
++# `release_now` it is a type-level cycle (`free_now` -> `destroy_later` -> `release_now` ->
++# `free_now`) that a sealed image cannot resolve, so spell out the two outcomes.
++function destroy_later(f::F, obj::T) where {F,T}
++  action = ReleaseAction(f, obj, nothing, true)
++  if GC.in_finalizer() || active_captures[] > 0 || !releasing(() -> hold!(action))
++    retire!(action)
++  end
++  return
++end
+ 
+ # destroying a context releases its resources, and their handles may be reused afterwards,
+ # so resources of a destroyed context are dropped instead of released
+ function run_release(action::ReleaseAction)
+   if action.ctx === nothing
+-    Base.invokelatest(action.f, action.obj)
++    release_action(action)
+   elseif isvalid(action.ctx)
+-    context!(action.ctx) do
+-      Base.invokelatest(action.f, action.obj)
+-    end
++    context!(release_action, action, action.ctx)
+   end
+   return
+ end
+ 
++# retired resources and held actions are stored untyped (`Any`). a sealed image cannot
++# dispatch on them dynamically, so their types are resolved against the enrolled kinds (see
++# sealed.jl) before `release_now`/`run_release` are called with a concrete type.
++@static if GPUCompiler.RUNTIME_CODEGEN
++  release_action(action::ReleaseAction) = Base.invokelatest(action.f, action.obj)
++  release_resolved(f::F, @nospecialize(x)) where {F} = f(x)
++else
++  release_action(action::ReleaseAction) = (action.f(action.obj); nothing)
++  release_resolved(f::F, @nospecialize(x)) where {F} = dispatch_enrolled(f, x, aot_kinds())
++end
++
+ 
+ ## held resources
+ #
+@@ -171,7 +191,7 @@
+ # succeeded, they are kept alive instead of retrying.
+ 
+ struct HeldResource
+-  action::ReleaseAction
++  action::Any                   # a ReleaseAction; untyped like `Retired.resource`
+   gate::Union{Nothing,CuEvent}  # nothing: release when reclaiming memory
+   failed::Bool
+ end
+@@ -199,7 +219,12 @@
+ 
+ function release_failed!(action::ReleaseAction, err, bt)
+   hold!(action; failed=true)
+-  @error "Failed to release a GPU resource; keeping it alive" exception=(err, bt)
++  if GPUCompiler.RUNTIME_CODEGEN
++    @error "Failed to release a GPU resource; keeping it alive" exception=(err, bt)
++  else
++    # (a sealed image has no logger; see `report_background_error`)
++    report_background_error(err, bt, "Failed to release a GPU resource; keeping it alive")
++  end
+   return
+ end
+ 
+@@ -222,7 +247,7 @@
+ # release held resources whose GPU work has finished, or with `reclaim=true`, also those
+ # whose release may wait for the GPU. `select` makes it possible to only release some of
+ # them. resources are detached first, as releasing them may hold new ones.
+-function release_held!(; reclaim=false, select=Returns(true))
++function release_held!(; reclaim=false, select::F=Returns(true)) where {F}
+   !reclaim && resource_holds.count[] == 0 && return
+   items = @lock resource_holds.lock begin
+     items = copy(resource_holds.completion)
+@@ -246,7 +271,7 @@
+         hold!(held)
+         continue
+       end
+-      run_release(action)
++      release_resolved(run_release, action)
+     catch err
+       release_failed!(action, err, catch_backtrace())
+     end
+@@ -303,9 +328,9 @@
+           node === nothing && break
+           Base.@atomic :monotonic retired_backlog.head = node.next
+           try
+-            release_now(node.resource)
++            release_resolved(release_now, node.resource)
+           catch err
+-            release_failed!(ReleaseAction(identity, node.resource, nothing, false),
++            release_failed!(ReleaseAction{typeof(identity),Any}(identity, node.resource, nothing, false),
+                             err, catch_backtrace())
+           end
+           n[] += 1
+@@ -330,12 +355,35 @@
+   Threads.atomic_cas!(retired_drainer, false, true) && return
+   # an active timer would keep precompilation from finishing
+   ccall(:jl_generating_output, Cint, ()) == 0 || return
+-  Timer(1; interval=1) do _
+-    try
+-      record_free_events()
+-      drain_retired()
+-    catch err
+-      @error "Failed to release retired GPU resources" exception=(err, catch_backtrace())
++  if GPUCompiler.RUNTIME_CODEGEN
++    Timer(1; interval=1) do _
++      try
++        record_free_events()
++        drain_retired()
++      catch err
++        @error "Failed to release retired GPU resources" exception=(err, catch_backtrace())
++      end
++    end
++  else
++    timer = Timer(1; interval=1)
++    @async begin
++      try
++        while isopen(timer)
++          Base.wait(timer)
++          try
++            record_free_events()
++            drain_retired()
++          catch err
++            report_background_error(err, catch_backtrace(), "Failed to release retired GPU resources")
++          end
++        end
++      catch err
++        # Closing a timer wakes its waiter with EOFError, including at shutdown.
++        (err isa EOFError && !isopen(timer)) ||
++          report_background_error(err, catch_backtrace(), "GPU resource timer failed")
++      finally
++        close(timer)
++      end
+     end
+   end
+   return
+@@ -343,3 +391,21 @@
+ 
+ # how many retired resources to release when allocating, to bound allocation latency
+ const ALLOC_DRAIN_LIMIT = 256
++
++# Sealed background tasks cannot use Base's open-ended REPL error renderer.
++# Preserve the actual exception fields and backtrace via the runtime's static
++# renderer. CuError's actual code/log fields remain intact, without making
++# additional driver calls while reporting a driver/cleanup failure.
++function report_background_error(err, bt, message::String)
++  Base.showerror_nostdio((err, bt), message)
++  return
++end
++
++function monitored_pool_cleanup()
++  try
++    pool_cleanup()
++  catch err
++    report_background_error(err, catch_backtrace(), "GPU pool cleanup failed")
++    rethrow()
++  end
++end
+--- a/src/resources/managed.jl
++++ b/src/resources/managed.jl
+@@ -27,6 +27,25 @@
+   end::Bool
+ end
+ 
++# Named release operations keep the no-codegen lease callback set finite. The owner
++# is deliberately opaque: cleanup retains it, but never dispatches on it.
++function discard end
++struct ReleaseMemoryOwner
++  owner::Any
++end
++struct ReleaseMemoryRegistration
++  owner::Any
++end
++struct FreeMemoryOwner
++  owner::Any
++end
++struct FreeMemoryRegistration
++  owner::Any
++end
++
++const ManagedPending = GPUCompiler.RUNTIME_CODEGEN ? Any :
++  Union{Nothing,typeof(discard),ReleaseMemoryOwner,ReleaseMemoryRegistration}
++
+ # XXX: immutable with atomic refs?
+ mutable struct Managed{M}
+   const mem::M
+@@ -67,7 +86,9 @@
+ 
+   # Graphs keep a lease beyond the lifetime of the array that owns this memory.
+   Base.@atomic leases::Int
+-  Base.@atomic pending::Any
++  Base.@atomic pending::(GPUCompiler.RUNTIME_CODEGEN ? Any :
++    M === HostMemory ? ManagedPending :
++    Union{Nothing,typeof(discard),ReleaseMemoryOwner})
+ 
+   function Managed(mem::AbstractMemory; stream = CUDACore.stream(), synchronizing = true,
+                    dirty = true, captured = false, owned_allocation = false)
+@@ -337,7 +358,8 @@
+             """cannot take the GPU address of inaccessible device memory.
+ 
+                You are trying to use memory from GPU $(deviceid(source_device)) on GPU $(deviceid(state.device)).
+-               P2P access between these devices is not possible; either switch to GPU $(deviceid(source_device))
++               """ * # (two strings: a sealed image cannot resolve `string` with over ten arguments)
++               """P2P access between these devices is not possible; either switch to GPU $(deviceid(source_device))
+                by calling `CUDA.device!($(deviceid(source_device)))`, or copy the data to an array allocated on device $(deviceid(state.device))."""))
+     end
+ 
+@@ -471,7 +493,10 @@
+ 
+ # release memory by calling `f(managed)`, now, or when the last lease ends. this can be
+ # called from a finalizer, as long as `f` can be.
+-function release(f, managed::Managed)
++function release(f::F, managed::Managed{M}) where {F,M}
++  if !GPUCompiler.RUNTIME_CODEGEN && !(f isa fieldtype(typeof(managed), :pending))
++    throw(ArgumentError("Managed release callback is not supported by the sealed runtime"))
++  end
+   if (Base.@atomic managed.leases) > 0
+     Base.@atomic managed.pending = f
+     # the last lease may have ended in the meantime, in which case `unlease!` might not have
+--- a/src/resources/pins.jl
++++ b/src/resources/pins.jl
+@@ -21,6 +21,11 @@
+ end
+ release_registration(reg::RetiredRegistration) = discard(reg)
+ 
++(f::ReleaseMemoryRegistration)(managed::Managed) =
++  release_registration(RetiredRegistration(managed.mem, false, f.owner))
++(f::FreeMemoryRegistration)(managed::Managed) =
++  release(ReleaseMemoryRegistration(f.owner), managed)
++
+ function unregister_retired!(reg::RetiredRegistration)
+   if reg.counted
+     __unpin(pointer(reg.mem), reg.mem.ctx)
+@@ -188,7 +193,7 @@
+     key = (ctx, convert(Ptr{Nothing}, ptr))
+ 
+     mem = Base.@lock pin_lock begin
+-        @assert haskey(__pin_count, key) "Cannot unpin unmanaged pointer $ptr."
++        @assert haskey(__pin_count, key) "Cannot unpin unmanaged pointer $(repr(UInt(ptr)))."
+         pin_count = __pin_count[key] -= 1
+         pin_count == 0 || return
+         delete!(__pin_count, key)
+--- a/src/resources/pools.jl
++++ b/src/resources/pools.jl
+@@ -33,7 +33,11 @@
+ 
+     # launch a task to periodically trim the pool
+     if isinteractive() && !isassigned(__pool_cleanup)
+-      __pool_cleanup[] = errormonitor(Threads.@spawn pool_cleanup())
++      __pool_cleanup[] = if GPUCompiler.RUNTIME_CODEGEN
++        errormonitor(Threads.@spawn pool_cleanup())
++      else
++        Threads.@spawn monitored_pool_cleanup()
++      end
+     end
+ 
+     pool
+--- a/src/resources/reclaim.jl
++++ b/src/resources/reclaim.jl
+@@ -50,13 +50,13 @@
+ failure via a status code. It's like `Base.retry`, but works on return
+ values instead of exceptions for performance reasons.
+ """
+-@inline function retry_reclaim(f, retry_if)
++@inline function retry_reclaim(f::F, retry_if::P) where {F,P}
+     ret = f()
+     retry_if(ret) || return ret
+     return retry_reclaim_slow(f, retry_if, ret)
+ end
+ 
+-@noinline function retry_reclaim_slow(f, retry_if, ret)
++@noinline function retry_reclaim_slow(f::F, retry_if::P, ret) where {F,P}
+     dev = active_state().device
+     so = stream_ordered(dev)
+     for level in instances(ReclaimLevel)
+--- /dev/null
++++ b/src/resources/sealed.jl
+@@ -0,0 +1,50 @@
++# A sealed image (GPUCompiler preference `runtime_codegen=false`) cannot dispatch
++# dynamically. Retired resources and held release actions are stored untyped (see
++# lifecycle.jl), so releasing them resolves their type against this finite list of enrolled
++# kinds, and registering a resource of any other kind is rejected. Applications enroll
++# additional kinds (e.g., their array types) by redefining `aot_extra_kinds` before trimming.
++
++# `x` is an untyped payload here: it is only narrowed with `isa` before being passed on, and
++# not specializing on it keeps the call compileable from within inference cycles (releasing
++# a resource may synchronize, which drains retired resources again).
++not_enrolled(@nospecialize(x)) =
++  throw(ArgumentError("$(nameof(typeof(x))) is not enrolled in the sealed resource registry (see `CUDA.aot_extra_kinds`)"))
++
++@inline dispatch_enrolled(f::F, @nospecialize(x), ::Tuple{}) where {F} = not_enrolled(x)
++@inline function dispatch_enrolled(f::F, @nospecialize(x), kinds::Tuple{Val{T},Vararg}) where {F,T}
++  if x isa T
++    f(x::T)
++  else
++    dispatch_enrolled(f, x, Base.tail(kinds))
++  end
++  return
++end
++
++is_enrolled(x, ::Tuple{}) = false
++is_enrolled(x, kinds::Tuple{Val{T},Vararg}) where {T} = x isa T || is_enrolled(x, Base.tail(kinds))
++aot_check_enrolled(x) = (is_enrolled(x, aot_kinds()) || not_enrolled(x); nothing)
++
++# resources with a `release_now` method, and every action CUDACore constructs. opaque owners
++# are only kept alive (released with `identity`), never dispatched on.
++aot_extra_kinds() = ()
++aot_kinds() = (
++  Val(CuEvent), Val(CuStream), Val(CuRefValue), Val(Managed{DeviceMemory}),
++  Val(Managed{HostMemory}), Val(Managed{UnifiedMemory}), Val(RetiredRegistration), Val(RetiredOwner),
++  Val(ReleaseAction{typeof(identity),Any}),
++  Val(ReleaseAction{SynchronizedRelease{typeof(identity)},Any}),
++  Val(ReleaseAction{typeof(clear_final_event!),CuStream}),
++  Val(ReleaseAction{typeof(synchronize_and_finalize),CuEvent}),
++  Val(ReleaseAction{typeof(unsafe_unload!),CuModule}),
++  Val(ReleaseAction{typeof(unregister_retired!),RetiredRegistration}),
++  Val(ReleaseAction{typeof(free_cached_block!),CachedBlock{HostMemory}}),
++  Val(ReleaseAction{typeof(free_cached_block!),CachedBlock{UnifiedMemory}}),
++  Val(ReleaseAction{typeof(free),DeviceMemory}),
++  Val(ReleaseAction{typeof(free),HostMemory}),
++  Val(ReleaseAction{typeof(free),UnifiedMemory}),
++  Val(ReleaseAction{SynchronizedRelease{typeof(free_now)},Managed{DeviceMemory}}),
++  Val(ReleaseAction{SynchronizedRelease{typeof(free_now)},Managed{HostMemory}}),
++  Val(ReleaseAction{SynchronizedRelease{typeof(free_now)},Managed{UnifiedMemory}}),
++  aot_extra_kinds()...)
++
++# arrays are application ABI: enroll the exact element type, rank and memory kind used
++aot_array_kinds(::Type{A}) where {A<:CuArray} = (Val(A), Val(ReleaseAction{CachedArrayRelease,A}))
+--- a/src/resources/streams.jl
++++ b/src/resources/streams.jl
+@@ -1,3 +1,5 @@
++clear_final_event!(stream::CuStream) = (stream.final_event = nothing; nothing)
++
+ function release_now(event::CuEvent)
+   # (resources of a destroyed context are dropped, see `run_release`)
+   isvalid(event.ctx) && unsafe_destroy!(event)
+@@ -25,7 +27,7 @@
+     Base.@atomic stream.valid = false
+     # keep the final event alive until the work has finished, as memory that was last used
+     # on the stream may be retired later on
+-    hold!(ReleaseAction(s -> (s.final_event = nothing), stream, nothing, false),
++    hold!(ReleaseAction(clear_final_event!, stream, nothing, false),
+           stream.final_event)
+   end
+   return
+@@ -92,12 +94,28 @@
+ # when releasing memory, so memory last used on it is only released when memory is
+ # reclaimed, after synchronizing the context it was used in.
+ on_per_thread_stream(stream::CuStream) = stream.handle == CU_STREAM_PER_THREAD
+-function synchronize_and(f, ctx::CuContext)
+-  return x -> begin
+-    # (the work of a destroyed context has ended)
+-    isvalid(ctx) && context!(device_synchronize, ctx)
+-    f(x)
+-  end
++struct SynchronizedRelease{F}
++  f::F
++  ctx::CuContext
++end
++function (action::SynchronizedRelease{F})(x::T) where {F,T}
++  # (the work of a destroyed context has ended)
++  isvalid(action.ctx) && context!(device_synchronize, action.ctx)
++  action.f(x)
++end
++# (an opaque owner is only kept alive, never called or dispatched on)
++function (action::SynchronizedRelease{typeof(identity)})(@nospecialize(x))
++  isvalid(action.ctx) && context!(device_synchronize, action.ctx)
++  return x
++end
++synchronize_and(f::F, ctx::CuContext) where {F} = SynchronizedRelease(f, ctx)
++
++# The owner is only retained, never called: preserve its opaque type at this boundary.
++function preserve_until_reclaim(owner, ctx::CuContext)
++  action = ReleaseAction{SynchronizedRelease{typeof(identity)},Any}(
++    synchronize_and(identity, ctx), owner, nothing, true)
++  discard(action)
++  return
+ end
+ 
+ 
+@@ -109,13 +127,16 @@
+ end
+ 
+ release_owner(owner, managed::Managed) =
+-  release(m -> discard(RetiredOwner(owner, m)), managed)
++  release(ReleaseMemoryOwner(owner), managed)
++
++(f::ReleaseMemoryOwner)(managed::Managed) = discard(RetiredOwner(f.owner, managed))
++(f::FreeMemoryOwner)(managed::Managed) = release_owner(f.owner, managed)
+ 
+ function release_now(retired::RetiredOwner)
+   stream = retired.managed.stream
+   ctx = retired.managed.stream_ctx
+   if on_per_thread_stream(stream)
+-    destroy_later(synchronize_and(identity, retired.managed.stream_ctx), retired.owner)
++    preserve_until_reclaim(retired.owner, retired.managed.stream_ctx)
+     return
+   end
+   idle = try
+@@ -132,9 +153,9 @@
+     end
+   catch
+     # the memory may still be in use, so keep the owner alive until reclaiming memory
+-    destroy_later(synchronize_and(identity, retired.managed.stream_ctx), retired.owner)
++    preserve_until_reclaim(retired.owner, retired.managed.stream_ctx)
+     rethrow()
+   end
+-  hold!(ReleaseAction(identity, retired.owner, nothing, false), idle)
++  hold!(ReleaseAction{typeof(identity),Any}(identity, retired.owner, nothing, false), idle)
+   return
+ end
+--- a/src/utils/cache.jl
++++ b/src/utils/cache.jl
+@@ -2,9 +2,9 @@
+ 
+ export HandleCache
+ 
+-struct HandleCache{K,V} <: Reclaimable
+-    ctor
+-    dtor
++struct HandleCache{K,V,C,D} <: Reclaimable
++    ctor::C
++    dtor::D
+ 
+     active_handles::Set{Pair{K,V}}
+     idle_handles::Dict{K,Vector{V}}
+@@ -13,8 +13,8 @@
+     # how many handles may be active before collecting garbage to try and free some
+     gc_threshold::Int
+ 
+-    function HandleCache{K,V}(ctor, dtor; gc_threshold::Int=32) where {K,V}
+-        return new{K,V}(ctor, dtor, Set{Pair{K,V}}(), Dict{K,Vector{V}}(),
++    function HandleCache{K,V}(ctor::C, dtor::D; gc_threshold::Int=32) where {K,V,C,D}
++        return new{K,V,C,D}(ctor, dtor, Set{Pair{K,V}}(), Dict{K,Vector{V}}(),
+                         ReentrantLock(), gc_threshold)
+     end
+ end
+@@ -64,7 +64,7 @@
+ # the cache's lock, so it is deferred. handles are only destroyed when memory is reclaimed,
+ # after releasing held resources that may depend on them (e.g. sparse analysis infos).
+ function Base.push!(cache::HandleCache{K,V}, key::K, handle::V) where {K,V}
+-    defer_release(args -> return_handle!(args...), (cache, key, handle))
++    defer_release(return_handle_args!, (cache, key, handle))
+     return
+ end
+ 
+@@ -78,7 +78,7 @@
+ 
+ # shorthand version to put a handle back without having to remember the key
+ function Base.push!(cache::HandleCache{K,V}, handle::V) where {K,V}
+-    defer_release(args -> return_handle!(args...), (cache, handle))
++    defer_release(return_handle_args!, (cache, handle))
+     return
+ end
+ 
+@@ -114,9 +114,7 @@
+     end
+ 
+     for (key,handle) in handles
+-        attempt_release(ReleaseAction(key=>handle, nothing, true) do (key, handle)
+-            cache.dtor(key, handle)
+-        end)
++        attempt_release(ReleaseAction(destroy_handle_args!, (cache,key,handle), nothing, true))
+     end
+ end
+ 
+@@ -125,3 +123,6 @@
+     @lock cache.lock (active=length(cache.active_handles),
+                      idle=sum(length, values(cache.idle_handles); init=0))
+ end
++
++return_handle_args!(args::Tuple) = return_handle!(args...)
++destroy_handle_args!((cache,key,handle)::Tuple) = cache.dtor(key,handle)
+--- a/src/utils/reclaim.jl
++++ b/src/utils/reclaim.jl
+@@ -52,11 +52,15 @@
+ # Snapshot the registry under the lock, then run callbacks unlocked
+ # (Base.atexit-style): callbacks may take a while and may transitively
+ # trigger reclaim, so we don't want to hold the lock across them.
+-function foreach_reclaimable(f)
++function foreach_reclaimable(f::F) where {F}
+     snapshot = @lock reclaimables_lock copy(reclaimables)
+     for r in snapshot
+         try
+-            f(r)
++            if GPUCompiler.RUNTIME_CODEGEN
++                f(r)
++            else
++                dispatch_enrolled(f, r, aot_reclaimable_kinds())
++            end
+         catch ex
+             @error "reclaim callback failed" type=typeof(r) exception=(ex, catch_backtrace())
+         end
+@@ -136,3 +140,7 @@
+     delete!(task_local_storage(), s.key)
+     return
+ end
++
++# the reclaimables of a sealed image (see `dispatch_enrolled`)
++aot_reclaimable_kinds() = (Val(BlockCache{HostMemory}), Val(BlockCache{UnifiedMemory}),
++                           Val(ResourceHolds))

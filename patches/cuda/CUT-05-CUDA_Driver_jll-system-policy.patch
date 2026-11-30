@@ -1,0 +1,85 @@
+Rationale: Let a sealed image select the system driver (`compat = false` or "false") without exposing the compat directory.
+
+--- a/src/CUDA_Driver_jll.jl
++++ b/src/CUDA_Driver_jll.jl
+@@ -5,6 +5,12 @@
+ Base.include(@__MODULE__, joinpath("..", ".pkg", "platform_augmentation.jl"))
+ import JLLWrappers
+ 
++# A sealed image may explicitly select the system driver (`compat = false`, also as the
++# string "false" that the CUDA.jl preference API writes). The existing compile-time
++# preference registration below invalidates this module and dependent JLLs on changes.
++const SYSTEM_DRIVER_ONLY = get(Base.get_preferences(
++    Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")), "compat", nothing) in (false, "false")
++
+ JLLWrappers.@generate_main_file_header("CUDA_Driver")
+ JLLWrappers.@generate_main_file("CUDA_Driver", Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc"))
+ 
+--- a/src/wrappers/aarch64-linux-gnu-tegra+35.jl
++++ b/src/wrappers/aarch64-linux-gnu-tegra+35.jl
+@@ -39,6 +39,14 @@
+     )
+ 
+     JLLWrappers.@generate_init_footer()
++
++    @static if SYSTEM_DRIVER_ONLY
++        # Do not expose the compat directory to dependents or their subprocesses.
++        compat_libdir = dirname(libcuda_compat)
++        filter!(!=(compat_libdir), LIBPATH_list)
++        LIBPATH[] = join(filter(!=(compat_libdir), split(LIBPATH[], JLLWrappers.pathsep)), JLLWrappers.pathsep)
++        return
++    end
+     
+     # manual use of preferences, as we can't depend on additional packages in JLLs.
+     CUDA_Driver_jll_uuid = Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")
+--- a/src/wrappers/aarch64-linux-gnu-tegra+36.jl
++++ b/src/wrappers/aarch64-linux-gnu-tegra+36.jl
+@@ -39,6 +39,14 @@
+     )
+ 
+     JLLWrappers.@generate_init_footer()
++
++    @static if SYSTEM_DRIVER_ONLY
++        # Do not expose the compat directory to dependents or their subprocesses.
++        compat_libdir = dirname(libcuda_compat)
++        filter!(!=(compat_libdir), LIBPATH_list)
++        LIBPATH[] = join(filter(!=(compat_libdir), split(LIBPATH[], JLLWrappers.pathsep)), JLLWrappers.pathsep)
++        return
++    end
+     
+     # manual use of preferences, as we can't depend on additional packages in JLLs.
+     CUDA_Driver_jll_uuid = Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")
+--- a/src/wrappers/aarch64-linux-gnu-tegra+none.jl
++++ b/src/wrappers/aarch64-linux-gnu-tegra+none.jl
+@@ -53,6 +53,14 @@
+     )
+ 
+     JLLWrappers.@generate_init_footer()
++
++    @static if SYSTEM_DRIVER_ONLY
++        # Do not expose the compat directory to dependents or their subprocesses.
++        compat_libdir = dirname(libcuda_compat)
++        filter!(!=(compat_libdir), LIBPATH_list)
++        LIBPATH[] = join(filter(!=(compat_libdir), split(LIBPATH[], JLLWrappers.pathsep)), JLLWrappers.pathsep)
++        return
++    end
+     
+     # manual use of preferences, as we can't depend on additional packages in JLLs.
+     CUDA_Driver_jll_uuid = Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")
+--- a/src/wrappers/x86_64-linux-gnu-tegra+none.jl
++++ b/src/wrappers/x86_64-linux-gnu-tegra+none.jl
+@@ -53,6 +53,14 @@
+     )
+ 
+     JLLWrappers.@generate_init_footer()
++
++    @static if SYSTEM_DRIVER_ONLY
++        # Do not expose the compat directory to dependents or their subprocesses.
++        compat_libdir = dirname(libcuda_compat)
++        filter!(!=(compat_libdir), LIBPATH_list)
++        LIBPATH[] = join(filter(!=(compat_libdir), split(LIBPATH[], JLLWrappers.pathsep)), JLLWrappers.pathsep)
++        return
++    end
+     
+     # manual use of preferences, as we can't depend on additional packages in JLLs.
+     CUDA_Driver_jll_uuid = Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")

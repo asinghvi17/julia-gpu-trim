@@ -1,0 +1,7 @@
+entry = "_Z5vadd_13CuDeviceArrayI7Float32Li1ELi1EES1_S1_5Int64"
+arch = "sm_86"
+ptx = "7.1"
+relocations = 0
+capture_julia = "1.13.2"
+kernel_state_abi_bytes = 16
+device_array_abi_bytes = 32

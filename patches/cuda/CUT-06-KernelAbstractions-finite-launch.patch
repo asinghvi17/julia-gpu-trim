@@ -1,0 +1,47 @@
+Rationale: Retain finite concrete launch modes only when runtime codegen is disabled.
+
+--- a/src/KernelAbstractions.jl
++++ b/src/KernelAbstractions.jl
+@@ -9,6 +9,7 @@
+ export foreach_index
+ 
+ import PrecompileTools
++import GPUCompiler
+ 
+ import Atomix: @atomic, @atomicswap, @atomicreplace
+ 
+--- a/src/backend_launch.jl
++++ b/src/backend_launch.jl
+@@ -115,6 +115,18 @@
+     if launch === NDLaunch{T}()
+         # the common case, specialized statically
+         launch_kernel(obj, NDLaunch{T}(), ndrange, workgroupsize, iterspace, args)
++    elseif !GPUCompiler.RUNTIME_CODEGEN
++        # A sealed host image must retain each supported launch specialization.
++        # select_launch only returns these modes and the narrow/wide index types.
++        if launch === NDLaunch{Int}()
++            launch_kernel(obj, NDLaunch{Int}(), ndrange, workgroupsize, iterspace, args)
++        elseif launch === LinearLaunch{T}()
++            launch_kernel(obj, LinearLaunch{T}(), ndrange, workgroupsize, iterspace, args)
++        elseif launch === LinearLaunch{Int}()
++            launch_kernel(obj, LinearLaunch{Int}(), ndrange, workgroupsize, iterspace, args)
++        else
++            error("Unsupported AOT kernel launch mode")
++        end
+     else
+         # the other modes are rare: hide the callee from inference, so that it doesn't
+         # analyze the whole launch chain for each of them when compiling every kernel
+--- a/src/launch.jl
++++ b/src/launch.jl
+@@ -145,7 +145,11 @@
+ # hidden from inference. The backends' packages precompile launches, and code that depends on
+ # a hook's generic method is invalidated when the extension that adds the backend's method
+ # is loaded.
++@static if GPUCompiler.RUNTIME_CODEGEN
+ tuning(hook, backend) = Base.inferencebarrier(hook)(backend)::tuning_type(hook)
++else
++tuning(hook::F, backend::B) where {F,B} = hook(backend)::tuning_type(hook)
++end
+ tuning_type(::typeof(fold_threshold)) = Int
+ 
+ # arithmetic on the extents of an iteration space, which has to fit an `Int`

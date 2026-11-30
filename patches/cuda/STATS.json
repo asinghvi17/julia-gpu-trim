@@ -1,0 +1,92 @@
+{
+  "patches": [
+    {
+      "patch": "CUT-01-GPUCompiler-codegen-policy.patch",
+      "package": "GPUCompiler",
+      "added": 14,
+      "deleted": 5,
+      "changed": 19,
+      "before": {
+        "patch": "FINAL-01-GPUCompiler-codegen-policy.patch",
+        "added": 14,
+        "deleted": 5,
+        "changed": 19
+      }
+    },
+    {
+      "patch": "CUT-02-GPUArrays-typed-finalizer.patch",
+      "package": "GPUArrays",
+      "added": 12,
+      "deleted": 9,
+      "changed": 21,
+      "before": {
+        "patch": "FINAL-02-GPUArrays-typed-cleanup.patch",
+        "added": 9,
+        "deleted": 5,
+        "changed": 14
+      }
+    },
+    {
+      "patch": "CUT-03-GPUToolbox-memo-static-wait.patch",
+      "package": "GPUToolbox",
+      "added": 33,
+      "deleted": 17,
+      "changed": 50,
+      "before": {
+        "patch": "FINAL-03-GPUToolbox-memo-static-wait.patch",
+        "added": 33,
+        "deleted": 17,
+        "changed": 50
+      }
+    },
+    {
+      "patch": "CUT-04-CUDACore-sealed-runtime.patch",
+      "package": "CUDACore",
+      "added": 491,
+      "deleted": 136,
+      "changed": 627,
+      "before": {
+        "patch": "FINAL-04-CUDACore-sealed-runtime.patch",
+        "added": 689,
+        "deleted": 157,
+        "changed": 846
+      }
+    },
+    {
+      "patch": "CUT-05-CUDA_Driver_jll-system-policy.patch",
+      "package": "CUDA_Driver_jll",
+      "added": 38,
+      "deleted": 0,
+      "changed": 38,
+      "before": {
+        "patch": "FINAL-05-CUDA_Driver_jll-system-policy.patch",
+        "added": 37,
+        "deleted": 0,
+        "changed": 37
+      }
+    },
+    {
+      "patch": "CUT-06-KernelAbstractions-finite-launch.patch",
+      "package": "KernelAbstractions",
+      "added": 17,
+      "deleted": 0,
+      "changed": 17,
+      "before": {
+        "patch": "FINAL-06-KernelAbstractions-finite-launch.patch",
+        "added": 17,
+        "deleted": 0,
+        "changed": 17
+      }
+    }
+  ],
+  "total": {
+    "added": 605,
+    "deleted": 167,
+    "changed": 772,
+    "before": {
+      "added": 799,
+      "deleted": 184,
+      "changed": 983
+    }
+  }
+}

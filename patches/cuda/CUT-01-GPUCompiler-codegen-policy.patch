@@ -1,0 +1,53 @@
+Rationale: Honor the compile-time no-codegen policy without initializing the runtime compiler or REPL.
+
+--- a/src/GPUCompiler.jl
++++ b/src/GPUCompiler.jl
+@@ -10,6 +10,9 @@
+ 
+ using Preferences
+ 
++# Sealed AOT launchers need no runtime compiler diagnostics.
++const RUNTIME_CODEGEN = @load_preference("runtime_codegen", true)::Bool
++
+ const ENABLE_TRACY = parse(Bool, @load_preference("tracy", "false"))
+ 
+ """
+@@ -94,7 +97,9 @@
+ include("precompile.jl")
+ 
+ function __init__()
+-    STDERR_HAS_COLOR[] = get(stderr, :color, false)
++    if RUNTIME_CODEGEN
++        STDERR_HAS_COLOR[] = get(stderr, :color, false)
++    end
+     empty!(session_results_cache)
+ 
+     @static if !HAS_INTEGRATED_CACHE
+@@ -105,9 +110,11 @@
+     @static if ENABLE_TRACY
+         Tracy.@register_tracepoints()
+     end
+-    register_deferred_codegen()
+-    initialize_llvm()
+-    mark_llvm_initialized()
++    if RUNTIME_CODEGEN
++        register_deferred_codegen()
++        initialize_llvm()
++        mark_llvm_initialized()
++    end
+ end
+ 
+ end # module
+--- a/src/precompile.jl
++++ b/src/precompile.jl
+@@ -2,7 +2,9 @@
+ 
+ # Load REPL so that interactive use doesn't invalidate the precompiled compiler
+ # pipeline (fixed on Julia 1.14, see JuliaLang/julia#61714).
+-import REPL
++if RUNTIME_CODEGEN
++    import REPL
++end
+ 
+ @setup_workload begin
+     precompile_module = @eval module $(gensym())

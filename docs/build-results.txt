@@ -1,0 +1,39 @@
+# juliac --trim=safe build results on this host (Julia 1.13.2, CPU only); label = step-program
+# format: exit=<juliac exit> errors=<verifier errors> warnings=<verifier warnings> seconds=<wall time>
+baseline-p2-all-local                exit=0 errors=0 warnings=0 seconds=167
+final-p2-all-local                   exit=0 errors=0 warnings=0 seconds=19
+final-p2-aot-local                   exit=0 errors=0 warnings=0 seconds=17
+final-p2-broadcast-local             exit=0 errors=0 warnings=0 seconds=17
+final-p2-errors-local                exit=0 errors=0 warnings=0 seconds=16
+final-p2-ka-local                    exit=0 errors=0 warnings=0 seconds=17
+final-p2-release-failure-local       exit=0 errors=0 warnings=0 seconds=16
+negative-control                     exit=1 errors=2 warnings=0 seconds=7
+repro-p2-all-local                   exit=0 errors=0 warnings=0 seconds=162
+s10b-p2-all-local                    exit=0 errors=0 warnings=0 seconds=16
+s10b-p2-release-failure-local        exit=0 errors=0 warnings=0 seconds=13
+s10-p2-release-failure-local         exit=1 errors=6 warnings=0 seconds=36
+s12b-p2-all-local                    exit=0 errors=0 warnings=0 seconds=52
+s12b-p2-errors-local                 exit=0 errors=0 warnings=0 seconds=18
+s12-p2-all-local                     exit=1 errors=4 warnings=0 seconds=53
+s1b-p2-all-local                     exit=1 errors=2 warnings=0 seconds=39
+s1c-p2-all-local                     exit=0 errors=0 warnings=0 seconds=45
+s1-p2-all-local                      exit=1 errors=17 warnings=0 seconds=39
+s2-p2-all-local                      exit=0 errors=0 warnings=0 seconds=52
+s3b-p2-all-local                     exit=1 errors=4 warnings=0 seconds=37
+s3c-p2-all-local                     exit=0 errors=0 warnings=0 seconds=44
+s3-p2-all-local                      exit=1 errors=52 warnings=0 seconds=48
+s5s6b-p2-all-local                   exit=1 errors=7 warnings=0 seconds=38
+s5s6c-p2-all-local                   exit=1 errors=5 warnings=0 seconds=39
+s5s6d-p2-all-local                   exit=0 errors=0 warnings=0 seconds=44
+s5s6-p2-all-local                    exit=1 errors=7 warnings=0 seconds=38
+s7-p2-all-local                      exit=0 errors=0 warnings=0 seconds=44
+s7-p2-errors-local                   exit=0 errors=0 warnings=0 seconds=15
+s9b-p2-errors-local                  exit=1 errors=4 warnings=4 seconds=9
+s9c-p2-errors-local                  exit=0 errors=0 warnings=0 seconds=14
+s9d-p2-errors-local                  exit=1 errors=8 warnings=0 seconds=42
+s9e-p2-all-local                     exit=0 errors=0 warnings=0 seconds=17
+s9e-p2-errors-local                  exit=0 errors=0 warnings=0 seconds=42
+s9-p2-errors-local                   exit=0 errors=0 warnings=0 seconds=43
+
+# trimmed p2-release-failure binary (final): exit 0; captured report (first line):
+Failed to release a GPU resource; keeping it alive:

@@ -1,0 +1,143 @@
+Rationale: Use one indexed miss closure and an opt-in typed C worker adapter for sealed synchronization.
+
+--- a/src/memoization.jl
++++ b/src/memoization.jl
+@@ -64,7 +64,7 @@
+     return data
+ end
+ 
+-@noinline function memoize_grow_slow!(constructor, m::FixedMemo{T}, key) where {T}
++@noinline function memoize_grow_slow!(constructor::F, m::FixedMemo{T}, key) where {T,F}
+     key = Int(key)
+     key >= 1 || throw(BoundsError())
+     memoize_should_publish() || return constructor()::T
+@@ -208,16 +208,14 @@
+             let cache = $(esc(global_cache)), key = Int($index_esc)
+                 @static if VERSION >= v"1.11"
+                     data = @atomic :acquire cache.data
+-                    if data !== nothing && 1 <= key <= length(data)
++                    cached_value = if data !== nothing && 1 <= key <= length(data)
+                         # bounds already checked above; skip the redundant check
+-                        cached_value = @inbounds $slot_load(data, key)
+-                        if cached_value !== nothing
+-                            Base.something(cached_value)::$rettyp_esc
+-                        else
+-                            $grow_slow(cache, key) do
+-                                $code_esc::$rettyp_esc
+-                            end
+-                        end
++                        @inbounds $slot_load(data, key)
++                    else
++                        nothing
++                    end
++                    if cached_value !== nothing
++                        Base.something(cached_value)::$rettyp_esc
+                     else
+                         $grow_slow(cache, key) do
+                             $code_esc::$rettyp_esc
+--- a/src/synchronization.jl
++++ b/src/synchronization.jl
+@@ -80,11 +80,12 @@
+     const result::Vector{R}         # empty if `wait` threw
+     exception::Any
+     world::Any                      # boxed, as passed to `Core._call_in_world`
++    callback::Ptr{Cvoid}             # specialized static C adapter, assigned on acquisition
+     const done::Base.Event
+     submitted::Bool                 # whether a worker has been handed the request
+ 
+     WaitRequest{W,O,R}() where {W,O,R} =
+-        new(sizehint!(Tuple{W,O}[], 1), sizehint!(R[], 1), nothing, nothing, Base.Event(),
++        new(sizehint!(Tuple{W,O}[], 1), sizehint!(R[], 1), nothing, nothing, C_NULL, Base.Event(),
+             false)
+ end
+ 
+@@ -99,6 +100,17 @@
+     return
+ end
+ 
++# The default worker preserves the caller's world, including runtime method changes.
++function perform_in_world!(request::WaitRequest)
++    Core._call_in_world(request.world, perform!, request)
++    return
++end
++
++wait_callback(::Type{T}, ::Val{true}) where {T<:WaitRequest} =
++    @cfunction(perform!, Cvoid, (Ref{T},))
++wait_callback(::Type{T}, ::Val{false}) where {T<:WaitRequest} =
++    @cfunction(perform_in_world!, Cvoid, (Ref{T},))
++
+ @static if isdefined(Base, :tls_world_age)
+     tls_world_age() = Base.tls_world_age()
+ else
+@@ -158,7 +170,7 @@
+         request = worker.request::WaitRequest
+         worker.request = nothing
+ 
+-        Core._call_in_world(request.world, perform!, request)
++        ccall(request.callback, Cvoid, (Any,), request)
+ 
+         # become available before waking the caller, so that it finds this worker when it
+         # immediately waits again
+@@ -398,7 +410,7 @@
+ # run `f` in a scope that task cancellation does not apply to, and check afterwards whether
+ # the task was cancelled in the meantime
+ @static if isdefined(Base, :CANCEL_TOKEN)
+-    shielded(f) = Base.ScopedValues.with(f, Base.CANCEL_TOKEN => nothing)
++    shielded(f::F) where {F} = Base.ScopedValues.with(f, Base.CANCEL_TOKEN => nothing)
+     check_cancelled() = Base.checkcancel(Base.CANCEL_TOKEN[])
+ else
+     shielded(f) = f()
+@@ -410,7 +422,7 @@
+ 
+ """
+     cooperative_wait(wait, obj; subscribe=nothing, isdone=nothing, spin=true,
+-                     cancellable=false)
++                     cancellable=false, static=Val(false))
+ 
+ Wait for `obj` to complete without blocking the calling thread, so that other tasks can run
+ on it in the meantime.
+@@ -479,12 +491,17 @@
+ `wait(obj)` may not have been called by then. Waits with `cancellable=true` throw
+ immediately, while the operation may still be executing.
+ 
++`static=Val(true)` uses a specialized C callback in the build world instead of a
++runtime world-age invocation. It is intended for sealed applications with no runtime
++method redefinitions. The default retains caller-world semantics.
++
+ In finalizers, where it is not possible to switch tasks, and while generating output (e.g.,
+ during precompilation), `wait(obj)` is called on the calling thread instead.
+ """
+ function cooperative_wait(wait::W, obj::O; subscribe::S=nothing, isdone::D=nothing,
+                           spin::Union{Bool,Real}=true,
+-                          cancellable::Bool=false) where {W,O,S,D}
++                          cancellable::Bool=false,
++                          static::Union{Val{false},Val{true}}=Val(false)) where {W,O,S,D}
+     spin isa Bool || spin >= 0 || throw(ArgumentError("spin duration must be non-negative"))
+     if GC.in_finalizer() || generating_output()
+         return Some(wait(obj))
+@@ -528,6 +545,7 @@
+             end
+         end
+         request = acquired::WaitRequest{W,O,R}
++        request.callback = wait_callback(WaitRequest{W,O,R}, static)
+         push!(request.call, (wait, obj))
+         # only box the world when it changed, which is rare
+         world = tls_world_age()
+--- a/src/threading.jl
++++ b/src/threading.jl
+@@ -30,13 +30,13 @@
+ 
+ LazyInitialized{T}() where {T} = LazyInitialized{T}(nothing, ReentrantLock())
+ 
+-@inline function Base.get!(constructor::Base.Callable, x::LazyInitialized{T}) where {T}
++@inline function Base.get!(constructor::F, x::LazyInitialized{T}) where {T,F<:Base.Callable}
+     val = @atomic :acquire x.value
+     val !== nothing && return Base.something(val)::T
+     return slow_init!(constructor, x)::T
+ end
+ 
+-@noinline function slow_init!(constructor, x::LazyInitialized{T}) where {T}
++@noinline function slow_init!(constructor::F, x::LazyInitialized{T}) where {T,F}
+     if generating_output() && !HAS_FIELD_REPLACE
+         return constructor()::T
+     end

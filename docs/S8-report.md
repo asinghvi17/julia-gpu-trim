@@ -14,6 +14,43 @@ pass** on the two A5000s. Sealed `using CUDA` / `using cuBLAS` precompiles and l
 and the ordinary JIT regression passes on both GPUs. Every final and diagnostic bundle
 was deleted; no `--bundle` outputs remain.
 
+## CPU CI initialization follow-up
+
+Starting HEAD: `4366fee9fe35a7e4373b488cddb68622d07cdb93`. The first S8 head,
+`f029c678d7d49c477556c6bb85e4d9a557da180c`, already failed with the same LLVM
+startup error (runs 46475957908 / 46476291146); it never passed this gate.
+The POCL workflow uses CUT-only `tools/setup.jl` without `--s8`, the original
+environment and stock JuliaC. The S8 manifest, JuliaC patch and bundle audit hook
+therefore do not cause this failure.
+
+S8 expanded `app/stubs.jl` to disable `LLVMExtra_jll.__init__` but left
+`LLVM.__init__` active. A non-bundled executable can still see Julia's libLLVM,
+so LLVM tries to initialize its extension library after its JLL initializer was
+disabled. The resulting platform error is misleading. The sealed launcher now
+also stubs the build-only LLVM initializer, under the existing runtime-codegen
+guard; generated-function library setup used while compiling remains intact.
+No Julia version pin, workflow change or verifier relaxation is needed.
+
+Continuing past startup exposed four trim errors in the CUT cache-miss probe:
+its runtime `isdefined` check retained references to S8-only compatibility APIs.
+That feature check is now `@static`, excluding absent APIs from the CUT graph
+while retaining the negative compatibility checks when S8 is applied.
+
+Local CPU-only verification on Julia **1.13.4**, using the supplied fallback
+binary and shared default depot, reproduced the exact original startup failure.
+With the fixes, CUT release-failure and cache-miss compiled cleanly (0/0 by the
+unchanged POCL gate) and both binaries exited 0. Stock JuliaC emits no summary
+for these clean builds. The unstubbed KA/POCL probe reported **423 errors / 4
+warnings**, within the unchanged **445/4** baseline. These builds used the same
+inputs and CLI options as CI; no CI run was triggered.
+The fresh S8 cache-miss build also compiled cleanly and exited 0 with
+`--cache-only`, including both typed compatibility rejections. The verifier audit
+test passed its real-error/fatal-propagation checks. The S8 vadd launcher also
+compiled cleanly, exercising generated host calls with LLVM's runtime initializer
+stubbed. `tools/test-s8.jl` stopped at its required `CUDACore.functional(true)`
+assertion because this host has no
+CUDA driver; GPU execution and the full workflow were not rerun.
+
 ## Three-argument registration follow-up
 
 Starting HEAD verified: `4a245fbc2e5147d7b989dbbec5e055bcd26482eb`.
@@ -78,8 +115,9 @@ whole manifest, including build-only JLLs, irrespective of what survives trim.
 The option skips package artifact collection/copying while retaining the normal Julia,
 stdlib libraries and certificates. Default bundling is unchanged. CLI checks cover the
 default, explicit opt-out, required `--bundle`, and incompatible lazy-artifact flag.
-The applications retain ten initializer stubs for unused compiler/PoCL JLLs; the driver
-is never stubbed. Merely making libraries lazy does not stop initializer artifact lookup.
+The applications retain ten initializer stubs for unused compiler/PoCL JLLs and one
+for build-only LLVM; the driver is never stubbed. Merely making libraries lazy does
+not stop initializer artifact lookup.
 
 Artifact-free deployment is established for these **six CUDACore-only launchers**.
 The separate sealed CUDA/cuBLAS load check uses the shared depot with the packages'

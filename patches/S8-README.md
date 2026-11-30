@@ -46,7 +46,9 @@ BUNDLE_ARTIFACTS=none bash app/build-bundle.sh p2-all s8-example
 This passes `--bundle-no-artifacts`; omitting the environment setting retains the old
 bundle behavior. The application bootstrap stubs ten unused compiler/PoCL JLL
 initializers (the original four plus LLVMExtra, LMDB, SLEEF, SPIRV backend/tools and
-libpciaccess). Their lazy libraries still resolve artifact paths in `__init__` otherwise.
+libpciaccess), plus LLVM's build-only initializer so it cannot request the disabled
+LLVMExtra library at executable startup. Their lazy libraries still resolve artifact
+paths in `__init__` otherwise.
 CUDA runtime/compiler/backend JLLs are omitted by the package patch, not stubbed.
 The driver initializer is not stubbed. No runtime library needed by these tests is removed.
 

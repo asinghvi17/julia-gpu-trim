@@ -8,3 +8,7 @@ for name in JLL_STUBS
     mod = only(mod for (id, mod) in Base.loaded_modules if id.name == name)
     @eval mod __init__() = nothing
 end
+# LLVM is build-only too. Non-bundled executables can still see Julia's libLLVM,
+# so its initializer would request LLVMExtra after we disabled the JLL initializer.
+# Keep generated-function library setup intact for compilation of the image.
+@eval CUDACore.GPUCompiler.LLVM __init__() = nothing

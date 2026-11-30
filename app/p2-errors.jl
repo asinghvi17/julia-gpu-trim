@@ -10,8 +10,9 @@ function @main(args::Vector{String})::Cint
     catch err
         err isa CUDA.AOTCacheMiss || return 2
     end
-    # Negative compatibility paths remain typed and trim-safe in the native image.
-    if isdefined(CUDA, :AOTCompatibilityError)
+    # S8's negative compatibility paths remain typed and trim-safe. CUT-only CI
+    # must exclude these calls at build time: it does not define the S8 API.
+    @static if isdefined(CUDA, :AOTCompatibilityError)
         for (driver, cap) in ((v"12.9", v"8.6"), (v"13.4", v"8.0"))
             try
                 CUDA.check_aot_compatibility(VADD_IMAGE, driver, cap)

@@ -33,7 +33,7 @@ def wait_for_memory(label):
 # Distinct processes preserve the core-only no-toolkit assertion and exercise the
 # ordinary downstream package precompile/load path with runtime_codegen=false.
 project = os.environ.get("PROJECT", str(root / "work/environment"))
-for probe in ("tools/test-s8.jl", "tools/test-s8-load.jl", "app/test-cache.jl"):
+for probe in ("tools/test-trim-audit.jl", "tools/test-s8.jl", "tools/test-s8-load.jl", "app/test-cache.jl"):
     wait_for_memory(probe)
     run(["julia", "+1.13", "--startup-file=no", f"--project={project}", probe],
         env={**os.environ, "JULIA_NUM_PRECOMPILE_TASKS": "1", "JULIA_PKG_PRECOMPILE_AUTO": "0"})
@@ -63,6 +63,8 @@ for program in programs:
     }.items()}
     if not all(evidence.values()):
         raise RuntimeError(f"Missing full-build evidence: {evidence}")
+    phase_seconds = {phase: float(re.search(rf"{phase} took ([0-9.]+) s", log)[1])
+                     for phase in ("Precompilation", "Compilation", "Linking")}
     for phase in ("unstripped", "stripped"):
         if phase == "stripped":
             for path in sorted(bundle.rglob("*")):
@@ -73,7 +75,8 @@ for program in programs:
                         run(["strip", "--strip-debug", str(path)])
         run(["python3", "tools/s8-measure.py", str(bundle),
              f"docs/s8/{program}-{phase}.json"])
-    record = {"program": program, "build": summary, "free_bytes_before_build": free, "full_build_evidence": evidence, "runs": []}
+    record = {"program": program, "build": summary, "free_bytes_before_build": free,
+              "full_build_evidence": evidence, "phase_seconds": phase_seconds, "runs": []}
     for gpu in (0, 1):
         print(f"{program}: GPU {gpu}", flush=True)
         result = run(["bash", "app/run-gpu.sh", str(bundle / "bin" / f"{program}-bundled")],

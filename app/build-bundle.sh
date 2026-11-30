@@ -13,7 +13,11 @@ mkdir -p "$ROOT/build" "$ROOT/logs"
 cd "$ROOT/build"
 set +e
 start=$(date +%s)
-timeout 40m "${JULIA[@]}" --startup-file=no --project="$PROJECT" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
+# JuliaC verbose commands print their full child environment. Pass only build inputs.
+# Julia uses its shared default depot; no depot override is introduced here.
+env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-C.UTF-8}" \
+    JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_NUM_THREADS=1 JULIA_PKG_PRECOMPILE_AUTO=0 \
+    timeout 40m "${JULIA[@]}" --startup-file=no --project="$PROJECT" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
     --output-exe "$program-bundled" --bundle "$bundle" "${artifact_flags[@]}" \
     --verbose --experimental --trim=safe --project "$PROJECT" "$ROOT/app/$program-bundle.jl" \
     > "$ROOT/logs/$label.log" 2>&1

@@ -1,0 +1,58 @@
+Rationale: Let applications with no runtime package artifacts explicitly skip manifest-wide artifact collection without changing the default bundle.
+
+--- a/src/JuliaC.jl
++++ b/src/JuliaC.jl
+@@ -64,6 +64,7 @@
+     # `true` derives a salt; a `String` supplies one explicitly.
+     privatize::Union{Bool,String} = false
+     bundle_lazy_artifacts::Bool = false
++    bundle_artifacts::Bool = true
+ end
+ 
+ include("compiling.jl")
+@@ -99,6 +100,7 @@
+     println(io, "  --output-bc <path>          Output LLVM bitcode archive")
+     println(io, "  --project <path>            Project to instantiate/precompile")
+     println(io, "  --bundle <dir>              Bundle libjulia, stdlibs, and artifacts")
++    println(io, "  --bundle-no-artifacts       Omit package artifacts (application must not need them)")
+     println(io, "  --bundle-lazy-artifacts     Also bundle lazy artifacts (off by default)")
+     println(io, "  --privatize[=<salt>]        Privatize bundled libjulia (Unix), optionally with an explicit salt")
+     println(io, "  --trim[=mode]               Strip IR/metadata (e.g. --trim=safe)")
+@@ -180,6 +182,8 @@
+                 bundle_recipe.output_dir = args[i+1]
+                 i += 1
+             end
++        elseif arg == "--bundle-no-artifacts"
++            bundle_recipe.bundle_artifacts = false
+         elseif arg == "--bundle-lazy-artifacts"
+             bundle_recipe.bundle_lazy_artifacts = true
+         elseif arg == "--privatize" || startswith(arg, "--privatize=")
+@@ -206,6 +210,11 @@
+     bundle_recipe.bundle_lazy_artifacts && !bundle_specified &&
+             error("--bundle-lazy-artifacts requires --bundle")
+ 
++    !bundle_recipe.bundle_artifacts && !bundle_specified &&
++            error("--bundle-no-artifacts requires --bundle")
++    !bundle_recipe.bundle_artifacts && bundle_recipe.bundle_lazy_artifacts &&
++            error("--bundle-no-artifacts and --bundle-lazy-artifacts are mutually-exclusive")
++
+     if bundle_specified
+         if bundle_recipe.output_dir === nothing
+             bundle_recipe.output_dir = abspath(dirname(link_recipe.outname))
+--- a/src/bundling.jl
++++ b/src/bundling.jl
+@@ -25,8 +25,12 @@
+                           intersect(PackageCompiler._STDLIBS, map(x->x.name, Base._sysimage_modules))))
+     libs_info = _JULIA_DECLARES_RUNTIME_LIBRARIES ? bundle_libraries(recipe, stdlibs) :
+                 PackageCompiler.bundle_julia_libraries(recipe.output_dir, stdlibs; quiet)
+-    artifacts_info = PackageCompiler.bundle_artifacts(ctx2, recipe.output_dir;
+-            include_lazy_artifacts=recipe.bundle_lazy_artifacts, quiet) # Lazy artifacts
++    artifacts_info = if recipe.bundle_artifacts
++        PackageCompiler.bundle_artifacts(ctx2, recipe.output_dir;
++                include_lazy_artifacts=recipe.bundle_lazy_artifacts, quiet)
++    else
++        PackageCompiler.BundledArtifacts(PackageCompiler.BundledArtifactGroup[])
++    end
+     PackageCompiler.bundle_cert(recipe.output_dir) # SSL certificates
+ 
+     # Re-home bundled libraries into the desired bundle layout

@@ -51,7 +51,16 @@ and printing paths; examples include unresolved `dlopen`, `clGetDeviceInfo`, `si
 and `show_unquoted` calls. This is broader than a single missing kernel cache. Counts
 track the reachable program, not unique root causes or a prediction of patch size.
 
-## Proposed POCL AOT path (not implemented)
+## POCL AOT path
+
+Phase 1 is implemented separately for **OpenCL.jl's OpenCLBackend**, with an
+embedded SPIR-V image and a measured 0/0 saxpy executable on POCL CPUs.
+`python3 ci/pocl/run.py aot --root <new-root>` applies its isolated patch set,
+runs JIT/registry/context/error tests, builds and runs the sealed executable.
+See [design](../../docs/POCL-AOT-design.md) and
+[report](../../docs/POCL-AOT-report.md). This does not change the standalone
+KA `CPU()` probe or its 445/4 baseline. The original proposal below also covers
+future standalone-backend work and remains broader than phase 1.
 
 At build time, compile each enrolled `(kernel type, argument tuple, canonical launch
 options, target capabilities)` into SPIR-V with GPUCompiler. Register the bytes, entry

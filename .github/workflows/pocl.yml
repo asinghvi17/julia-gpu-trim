@@ -32,7 +32,7 @@ jobs:
           path: |
             ~/.julia/artifacts
             ~/.julia/compiled
-          key: ${{ runner.os }}-pocl-julia-1.13-${{ hashFiles('environment/*.toml', 'patches/cuda/*.patch', 'tools/setup.jl', 'ci/pocl/setup.jl') }}
+          key: ${{ runner.os }}-pocl-julia-1.13-${{ hashFiles('environment/*.toml', 'patches/cuda/*.patch', 'patches/opencl/*.patch', 'tools/setup.jl', 'ci/pocl/setup.jl', 'app/pocl-aot/setup.jl') }}
           restore-keys: |
             ${{ runner.os }}-pocl-julia-1.13-
       - name: Apply CUT releases and add CPU backends
@@ -52,6 +52,8 @@ jobs:
         run: python3 ci/pocl/run.py sealed --root "${{ runner.temp }}/pocl-work"
       - name: Serial trim builds and verifier regression gate
         run: python3 ci/pocl/run.py trim --root "${{ runner.temp }}/pocl-work"
+      - name: Embedded OpenCL SPIR-V AOT at zero trim errors and warnings
+        run: python3 ci/pocl/run.py aot --root "${{ runner.temp }}/pocl-work"
       - name: Retain small diagnostic logs and measured metrics
         if: always()
         uses: actions/upload-artifact@v4

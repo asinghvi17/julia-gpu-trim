@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Serial, non-bundled safe-trim build. No artifact bundle is retained or created.
 set -uo pipefail
-APP=$(cd -- "$(dirname -- "$0")"
-pwd)
+APP=$(cd -- "$(dirname -- "$0")" && pwd)
 PROJECT=${PROJECT:?set PROJECT to the reconstructed sealed environment}
-BUILD_ROOT=${BUILD_ROOT:-$TMPDIR/dual-build}
-LOG_ROOT=${LOG_ROOT:-$TMPDIR/dual-logs}
+BUILD_ROOT=${BUILD_ROOT:-${TMPDIR:-/tmp}/dual-build}
+LOG_ROOT=${LOG_ROOT:-${TMPDIR:-/tmp}/dual-logs}
 export JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_NUM_THREADS=1 JULIA_PKG_PRECOMPILE_AUTO=0
-# Dependency precompile workloads must not create native GPU handles in the
-# output image. In particular, AcceleratedKernels probes AMDGPU.functional().
-export CUDA_VISIBLE_DEVICES=-1 HIP_VISIBLE_DEVICES=-1 ROCR_VISIBLE_DEVICES=-1
+# Additional precaution; the package guard and extension preferences prevent
+# build-time native handles independently. Set 0 only to validate those fixes.
+if [[ ${DUAL_BUILD_MASK_GPUS:-1} == 0 ]]; then
+    unset CUDA_VISIBLE_DEVICES HIP_VISIBLE_DEVICES ROCR_VISIBLE_DEVICES
+else
+    export CUDA_VISIBLE_DEVICES=-1 HIP_VISIBLE_DEVICES=-1 ROCR_VISIBLE_DEVICES=-1
+fi
 mkdir -p "$BUILD_ROOT" "$LOG_ROOT"
 while [[ $(awk '/MemAvailable:/ {print $2}' /proc/meminfo) -lt 6291456 ]]; do
     echo 'Waiting for 6 GiB available memory'

@@ -108,7 +108,7 @@ clears before driver registration. OCL-04 adds an opt-in `lazy_libraries=false`
 preference to LazyJLLWrappers 1.2.7, choosing its existing fully eager path.
 This avoids Julia's dynamically typed `LazyLibrary.path` and callback fields;
 actual library loading, callbacks and transitive dependencies still run. Its
-default remains lazy. Local deployment points Artifacts at the shared depot;
+default remains lazy. Local deployment uses the shared depot's installed artifacts;
 relocatable native dependency deployment is phase 2.
 
 The legacy lane keeps its existing pins and 445/4 ratchet. The separate AOT lane

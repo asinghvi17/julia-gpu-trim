@@ -1,0 +1,521 @@
+Rationale: Specialize the sealed OpenCL host graph while preserving native initialization, errors, and cleanup.
+
+--- a/lib/cl/api.jl
++++ b/lib/cl/api.jl
+@@ -34,6 +34,24 @@
+     safe_body = quote
+         check() do
+             $body
++        end
++    end
++    if !OpenCL.GPUCompiler.RUNTIME_CODEGEN
++        # Inline the native operation and bounded OOM retries. Passing its
++        # closure through check/retry_reclaim forms a recursive inference cycle
++        # with finalization, leaving no callable CodeInstance for the verifier.
++        safe_body = quote
++            res = $body
++            if res == CL_OUT_OF_RESOURCES || res == CL_MEM_OBJECT_ALLOCATION_FAILURE || res == CL_OUT_OF_HOST_MEMORY
++                GC.gc(false)
++                res = $body
++                if res == CL_OUT_OF_RESOURCES || res == CL_MEM_OBJECT_ALLOCATION_FAILURE || res == CL_OUT_OF_HOST_MEMORY
++                    GC.gc(true)
++                    res = $body
++                end
++            end
++            res == CL_SUCCESS || throw_api_error(res)
++            return nothing
+         end
+     end
+     safe_sig = Expr(:call, sig.args[1], sig.args[2:end]...)
+@@ -182,7 +200,9 @@
+         ocd_filenames *= ":" * ENV["OCL_ICD_FILENAMES"]
+     end
+ 
+-    withenv("OCL_ICD_FILENAMES"=>ocd_filenames) do
++    previous = get(ENV, "OCL_ICD_FILENAMES", nothing)
++    ENV["OCL_ICD_FILENAMES"] = ocd_filenames
++    try
+         num_platforms = Ref{Cuint}()
+         @gcsafe_ccall libopencl.clGetPlatformIDs(
+             0::cl_uint, C_NULL::Ptr{cl_platform_id},
+@@ -194,6 +214,12 @@
+                       Please install a system-wide OpenCL driver, or load one together with OpenCL.jl,
+                       e.g., by doing `using OpenCL, pocl_jll`."""
+         end
++    finally
++        if previous === nothing
++            delete!(ENV, "OCL_ICD_FILENAMES")
++        else
++            ENV["OCL_ICD_FILENAMES"] = previous::String
++        end
+     end
+ end
+ 
+--- a/lib/cl/context.jl
++++ b/lib/cl/context.jl
+@@ -34,11 +34,12 @@
+ const io_lock = ReentrantLock()
+ function log_error(message...)
+     @async begin
+-        lock(stderr)
+         lock(io_lock)
+-        print(stderr, string(message..., "\n"))
+-        unlock(io_lock)
+-        unlock(stderr)
++        try
++            Core.print(Core.stderr, string(message..., "\n"))
++        finally
++            unlock(io_lock)
++        end
+     end
+ end
+ 
+--- a/lib/cl/device.jl
++++ b/lib/cl/device.jl
+@@ -389,7 +389,7 @@
+         clGetDeviceInfo(d, CL_DEVICE_WARP_SIZE_NV, sizeof(cl_uint), scalar, C_NULL)
+         return Int(scalar[])
+     else
+-        sg_sizes = d.sub_group_sizes
++        sg_sizes = collect(Int, d.sub_group_sizes)
+         return if length(sg_sizes) == 1
+             Int(only(sg_sizes))
+         elseif 32 in sg_sizes
+--- a/lib/cl/event.jl
++++ b/lib/cl/event.jl
+@@ -61,7 +61,7 @@
+     end
+ end
+ 
+-Base.unsafe_convert(::Type{cl_event}, evt::AbstractEvent) = evt.id
++Base.unsafe_convert(::Type{cl_event}, evt::AbstractEvent) = event_pointer(evt)
+ 
+ function Base.show(io::IO, evt::Event)
+     ptr_val = convert(UInt, pointer(evt))
+@@ -155,7 +155,7 @@
+ function enqueue_marker_with_wait_list(wait_for::Vector{AbstractEvent};
+                                        queue::CmdQueue=queue())
+     n_wait_events = cl_uint(length(wait_for))
+-    wait_evt_ids = [evt.id for evt in wait_for]
++    wait_evt_ids = cl_event[event_pointer(evt) for evt in wait_for]
+     ret_evt = Ref{cl_event}()
+     clEnqueueMarkerWithWaitList(queue, n_wait_events,
+                                 isempty(wait_evt_ids) ? C_NULL : wait_evt_ids,
+@@ -165,7 +165,7 @@
+ 
+ function enqueue_barrier_with_wait_list(wait_for::Vector{AbstractEvent})
+     n_wait_events = cl_uint(length(wait_for))
+-    wait_evt_ids = [evt.id for evt in wait_for]
++    wait_evt_ids = cl_event[event_pointer(evt) for evt in wait_for]
+     ret_evt = Ref{cl_event}()
+     clEnqueueBarrierWithWaitList(queue(), n_wait_events,
+                                  isempty(wait_evt_ids) ? C_NULL : wait_evt_ids,
+@@ -280,3 +280,11 @@
+         return getfield(evt, s)
+     end
+ end
++
++# Resolve the finite native event wrappers when held behind AbstractEvent.
++function event_pointer(evt::AbstractEvent)
++    evt isa Event && return evt.id
++    evt isa NannyEvent && return evt.id
++    evt isa UserEvent && return evt.id
++    throw(ArgumentError("Unsupported OpenCL event wrapper"))
++end
+--- a/lib/cl/kernel.jl
++++ b/lib/cl/kernel.jl
+@@ -283,25 +283,30 @@
+     bda_pointers = CLPtr{Cvoid}[]
+     device_access = host_access = shared_access = false
+     for memory in indirect_memory
+-        ptr = pointer(memory)
+-        if ptr == C_NULL || ptr == CL_NULL
+-            continue
+-        end
+-
+         if memory isa SharedVirtualMemory
++            ptr = pointer(memory)
++            (ptr == C_NULL || ptr == CL_NULL) && continue
+             # system memory is not an SVM allocation and needs no registration:
+             # indirect access to it is governed by `SVM_FINE_GRAIN_SYSTEM`, which
+             # defaults to true on devices that support it.
+             is_system(memory) || push!(svm_pointers, ptr)
+         elseif memory isa Buffer
++            ptr = pointer(memory)
++            (ptr == C_NULL || ptr == CL_NULL) && continue
+             push!(bda_pointers, ptr)
+         elseif memory isa UnifiedDeviceMemory
++            ptr = pointer(memory)
++            (ptr == C_NULL || ptr == CL_NULL) && continue
+             device_access = true
+             push!(usm_pointers, ptr)
+         elseif memory isa UnifiedHostMemory
++            ptr = pointer(memory)
++            (ptr == C_NULL || ptr == CL_NULL) && continue
+             host_access = true
+             push!(usm_pointers, reinterpret(CLPtr{Cvoid}, ptr))
+         elseif memory isa UnifiedSharedMemory
++            ptr = pointer(memory)
++            (ptr == C_NULL || ptr == CL_NULL) && continue
+             shared_access = true
+             push!(usm_pointers, ptr)
+         else
+--- a/lib/cl/platform.jl
++++ b/lib/cl/platform.jl
+@@ -101,7 +101,12 @@
+     devs = Device[Device(id) for id in result]
+ 
+     # OpenCL does not guarantee a stable enumeration order, so sort deterministically
+-    sort_key(d) = (pci_bus_info(d), uuid(d), d.name, d.vendor_id)
++    function sort_key(d)
++        pci = pci_bus_info(d)
++        bus = ismissing(pci) ? (UInt32(0), UInt32(0), UInt32(0), UInt32(0)) : Tuple(pci)
++        id = coalesce(uuid(d), Base.UUID(0))
++        return (bus, id, d.name, d.vendor_id)
++    end
+     return sort!(devs; by = sort_key)
+ end
+ 
+--- a/lib/cl/pointer.jl
++++ b/lib/cl/pointer.jl
+@@ -223,3 +223,7 @@
+ Base.convert(::Type{RefOrCLRef{T}}, x::AbstractArray{T}) where {T} = convert(CLRef{T}, x)
+ Base.unsafe_convert(P::Type{RefOrCLRef{T}}, b::CLRefArray{T}) where {T} =
+     Base.bitcast(RefOrCLRef{T}, Base.unsafe_convert(CLRef{T}, b))
++
++# Avoid reflective default struct printing on alignment-error paths.
++Base.show(io::IO, ptr::CLPtr{T}) where {T} =
++    print(io, "CLPtr{", T, "}(0x", string(UInt(ptr); base=16), ")")
+--- a/lib/cl/state.jl
++++ b/lib/cl/state.jl
+@@ -49,7 +49,7 @@
+ end
+ 
+ # temporarily switch the current context to a different context
+-function context!(f::Base.Callable, args...)
++function context!(f::F, args...) where {F<:Base.Callable}
+     old = context()
+     context!(args...)
+     try
+@@ -146,7 +146,7 @@
+ end
+ 
+ # temporarily switch the current device to a different device
+-function device!(f::Base.Callable, args...)
++function device!(f::F, args...) where {F<:Base.Callable}
+     old = device()
+     device!(args...)
+     try
+@@ -201,7 +201,7 @@
+     supported_backends = supported_memory_backends(dev; unified)
+     isempty(supported_backends) && return nothing
+ 
+-    backend_str = load_preference(OpenCL, "default_memory_backend")
++    backend_str = load_preference(OpenCL, "default_memory_backend")::Union{Nothing,String}
+     backend_str === nothing && return first(supported_backends)
+ 
+     backend = if backend_str == "usm"
+@@ -252,7 +252,7 @@
+         # switching between devices on a task should yield the same queues
+         queues = get!(task_local_storage(), :CLQueues) do
+             Dict{Device, CmdQueue}()
+-        end
++        end::Dict{Device, CmdQueue}
+ 
+         get!(queues, dev) do
+             CmdQueue()
+@@ -277,7 +277,7 @@
+ end
+ 
+ # temporarily switch the current task to a different queue
+-function queue!(f::Base.Callable, args...)
++function queue!(f::F, args...) where {F<:Base.Callable}
+     old = queue()
+     queue!(args...)
+     try
+--- a/lib/cl/synchronization.jl
++++ b/lib/cl/synchronization.jl
+@@ -82,11 +82,12 @@
+             if on_cpu
+                 for evt in evts
+                     cooperative_wait(blocking_wait, evt; subscribe=subscribe_completion,
+-                                     isdone=iscomplete, spin=10e-6, cancellable)
++                                     isdone=iscomplete, spin=10e-6, cancellable,
++                                     static=Val(!OpenCL.GPUCompiler.RUNTIME_CODEGEN))
+                 end
+             else
+                 cooperative_wait(blocking_wait, evts; isdone=evts -> all(iscomplete, evts),
+-                                 cancellable)
++                                 cancellable, static=Val(!OpenCL.GPUCompiler.RUNTIME_CODEGEN))
+             end
+         catch
+             # waits that cannot be interrupted only throw once the commands have completed
+--- a/src/array.jl
++++ b/src/array.jl
+@@ -13,22 +13,26 @@
+     return true
+ end
+ 
+-function contains_eltype(T, X)
++@generated function contains_eltype(::Type{T}, ::Type{X}) where {T,X}
++    :($(contains_eltype_static(T, X)))
++end
++
++function contains_eltype_static(T, X)
+     if T === X
+         return true
+     elseif T isa Union
+         for U in Base.uniontypes(T)
+-            contains_eltype(U, X) && return true
++            contains_eltype_static(U, X) && return true
+         end
+     elseif hasfieldcount(T)
+         for U in fieldtypes(T)
+-            contains_eltype(U, X) && return true
++            contains_eltype_static(U, X) && return true
+         end
+     end
+     return false
+ end
+ 
+-function check_eltype(T)
++function check_eltype(::Type{T}) where {T}
+     Base.allocatedinline(T) || error("CLArray only supports element types that are stored inline")
+     !("cl_khr_fp16" in cl.device().extensions) && contains_eltype(T, Float16) && error("Float16 is not supported on this device")
+     return !("cl_khr_fp64" in cl.device().extensions) && contains_eltype(T, Float64) && error("Float64 is not supported on this device")
+@@ -38,8 +42,11 @@
+ element_alignment(T) =
+     Base.isbitsunion(T) ? Base.uniontype_layout(T)[3] : Base.datatype_alignment(T)
+ 
++const ArrayFinalizer = GPUCompiler.RUNTIME_CODEGEN ? Any : typeof(free)
++array_dataref(mem::M) where {M} = DataRef{M,ArrayFinalizer}(free, mem)
++
+ mutable struct CLArray{T, N, M} <: AbstractGPUArray{T, N}
+-    data::DataRef{Managed{M}}
++    data::DataRef{Managed{M},ArrayFinalizer}
+ 
+     # size of the data in memory, in bytes, excluding any selector bytes. for arrays of
+     # isbits unions, this is where the array's selector bytes start (see `typetagdata`)
+@@ -55,7 +62,7 @@
+         bufsize = Base.isbitsunion(T) ? maxsize + prod(dims) : maxsize
+         data = GPUArrays.cached_alloc((CLArray, cl.context(), M, bufsize)) do
+             buf = managed_alloc(M, bufsize; alignment=element_alignment(T))
+-            DataRef(free, buf)
++            array_dataref(buf)
+         end
+         obj = new{T, N, M}(data, maxsize, 0, dims)
+         finalizer(unsafe_free!, obj)
+@@ -63,7 +70,7 @@
+     end
+ 
+     function CLArray{T, N}(
+-            data::DataRef{Managed{M}}, dims::Dims{N};
++            data::DataRef{Managed{M},ArrayFinalizer}, dims::Dims{N};
+             maxsize::Int = prod(dims) * aligned_sizeof(T), offset::Int = 0
+         ) where {T, N, M}
+         check_eltype(T)
+@@ -806,7 +813,7 @@
+                 end
+             end
+         end
+-        DataRef(free, mem)
++        array_dataref(mem)
+     end
+     unsafe_free!(a)
+ 
+--- a/src/compiler/capabilities.jl
++++ b/src/compiler/capabilities.jl
+@@ -9,9 +9,9 @@
+ # SPIR-V/OpenCL C itself. Kernels select features at compile time with `has_feature` and supply
+ # their own fallback (see the device RNG).
+ 
+-struct Feature
++struct Feature{F}
+     name::Symbol
+-    detect::Function
++    detect::F
+ end
+ 
+ # OpenCL 3.0: array of cl_name_version {cl_version (4 bytes); char name[64]}. Returns [] on
+@@ -100,7 +100,7 @@
+     return v"1.2"  # conservative default
+ end
+ 
+-const FEATURES = Feature[
++const FEATURES = (
+     Feature(:fp16, dev -> "cl_khr_fp16" in dev.extensions),
+     Feature(:fp64, dev -> "cl_khr_fp64" in dev.extensions),
+     Feature(:int64_atomics, dev -> "cl_khr_int64_base_atomics" in dev.extensions),
+@@ -136,7 +136,7 @@
+             dev -> has_fp_atomics(dev, cl.CL_DEVICE_DOUBLE_FP_ATOMIC_CAPABILITIES_EXT,
+                                   cl.CL_DEVICE_GLOBAL_FP_ATOMIC_MIN_MAX_EXT |
+                                   cl.CL_DEVICE_LOCAL_FP_ATOMIC_MIN_MAX_EXT)),
+-]
++)
+ 
+ const FeatureSet = UInt64
+ @assert length(FEATURES) <= 64
+@@ -157,11 +157,12 @@
+ The set of optional features the device supports.
+ """
+ function device_features(dev::cl.Device)::FeatureSet
+-    fs = zero(FeatureSet)
+-    for (i, f) in enumerate(FEATURES)
+-        f.detect(dev) && (fs |= one(FeatureSet) << (i - 1))
+-    end
+-    return fs
++    return feature_bits(dev, FEATURES, 0)
++end
++feature_bits(dev::cl.Device, ::Tuple{}, offset::Int) = zero(FeatureSet)
++function feature_bits(dev::cl.Device, features::Tuple{F,Vararg}, offset::Int) where {F}
++    bit = first(features).detect(dev) ? one(FeatureSet) << offset : zero(FeatureSet)
++    return bit | feature_bits(dev, Base.tail(features), offset + 1)
+ end
+ 
+ feature_supported(dev::cl.Device, name::Symbol) = feature_supported(device_features(dev), name)
+--- a/src/compiler/exceptions.jl
++++ b/src/compiler/exceptions.jl
+@@ -95,6 +95,7 @@
+ # allocate a mailbox in memory all devices in the context can reach by pointer, trying the
+ # given backends in order.
+ function allocate_exception_mailbox(ctx::cl.Context; backends=exception_mailbox_backends)
++    GPUCompiler.RUNTIME_CODEGEN || return allocate_aot_exception_mailbox(ctx)
+     devs = ctx.devices
+     sz = sizeof(ExceptionInfo_st)
+     mem, mapped = cl.context!(ctx) do
+@@ -140,11 +141,26 @@
+ end
+ 
+ # run `f` with a host pointer to the mailbox, mapping its memory as needed
+-function with_exception_mailbox(f, mailbox::ExceptionMailbox)
++function with_exception_mailbox(f::F, mailbox::ExceptionMailbox) where {F}
+     sz = sizeof(ExceptionInfo_st)
+     mem = mailbox.mem
++    if mem isa cl.Buffer
++        return with_exception_memory(f, mailbox, mem)
++    elseif mem isa cl.SharedVirtualMemory
++        return with_exception_memory(f, mailbox, mem)
++    elseif mem isa cl.UnifiedHostMemory
++        return with_exception_memory(f, mailbox, mem)
++    elseif mem isa cl.UnifiedSharedMemory
++        return with_exception_memory(f, mailbox, mem)
++    end
++    throw(ArgumentError("Exception mailbox has no supported host memory"))
++end
++
++function with_exception_memory(f::F, mailbox::ExceptionMailbox, mem::M) where {F,M}
++    sz = sizeof(ExceptionInfo_st)
+     queue = mailbox.queue
+     if mem isa cl.Buffer
++        queue = queue::cl.CmdQueue
+         ptr, _ = cl.enqueue_map(mem, sz, :rw; queue, blocking=true)
+         try
+             return f(convert(Ptr{ExceptionInfo_st}, ptr))
+@@ -155,8 +171,12 @@
+             cl.clFinish(queue)
+         end
+     end
++    if !(mem isa cl.SharedVirtualMemory || mem isa cl.UnifiedMemory)
++        throw(ArgumentError("Unsupported exception mailbox memory"))
++    end
+     ptr = convert(Ptr{ExceptionInfo_st}, mem)
+     mailbox.mapped || return f(ptr)
++    queue = queue::cl.CmdQueue
+     clptr = convert(CLPtr{Cvoid}, mem)
+     cl.enqueue_svm_map(clptr, sz, :rw; queue, blocking=true)
+     try
+@@ -282,3 +302,19 @@
+     end
+     return
+ end
++
++# Phase 1 uses a real fine-grained SVM mailbox, supported by POCL CPUs. Reject
++# other profiles instead of dropping exception reporting or serializing handles.
++function allocate_aot_exception_mailbox(ctx::cl.Context)
++    all(dev -> cl.svm_capabilities(dev).fine_grain_buffer, ctx.devices) ||
++        throw(ArgumentError("Sealed POCL requires fine-grained SVM for exception reporting"))
++    mem = cl.context!(ctx) do
++        cl.svm_alloc(sizeof(ExceptionInfo_st); fine_grained=true)
++    end
++    mailbox = ExceptionMailbox(mem, UInt64(UInt(pointer(mem))), false, nothing,
++                               ReentrantLock(), Set{cl.CmdQueue}(), UInt64(0))
++    with_exception_mailbox(mailbox) do ptr
++        unsafe_store!(ptr, ExceptionInfo_st())
++    end
++    return mailbox
++end
+--- a/src/compiler/execution.jl
++++ b/src/compiler/execution.jl
+@@ -234,7 +234,7 @@
+             $(conversions...)
+             locked = lock_managed(managed)
+             try
+-                foreach(take_ownership!, locked)
++                foreach(GPUCompiler.RUNTIME_CODEGEN ? take_ownership! : sealed_take_ownership!, locked)
+                 launch_with_exception_mailbox(kernel.fun, ($(converted...),);
+                                               indirect_memory, rng_state=kernel.rng_state,
+                                               call_kwargs...)
+--- a/src/device/runtime.jl
++++ b/src/device/runtime.jl
+@@ -15,8 +15,8 @@
+     file::NTuple{EXCEPTION_FILE_LEN, UInt8}
+     line::Int32
+ 
+-    ExceptionFrame_st() = new(ntuple(_ -> 0x00, EXCEPTION_FUNC_LEN),
+-                              ntuple(_ -> 0x00, EXCEPTION_FILE_LEN), 0)
++    ExceptionFrame_st() = new(ntuple(_ -> 0x00, Val(EXCEPTION_FUNC_LEN)),
++                              ntuple(_ -> 0x00, Val(EXCEPTION_FILE_LEN)), 0)
+ end
+ 
+ struct ExceptionInfo_st
+@@ -39,9 +39,9 @@
+     frames::NTuple{EXCEPTION_MAX_FRAMES, ExceptionFrame_st}
+ 
+     ExceptionInfo_st() = new(0, 0, 0, (0, 0, 0, 0), (0, 0, 0, 0),
+-                             ntuple(_ -> 0x00, EXCEPTION_NAME_LEN),
+-                             ntuple(_ -> 0x00, EXCEPTION_REASON_LEN),
+-                             0, ntuple(_ -> ExceptionFrame_st(), EXCEPTION_MAX_FRAMES))
++                             ntuple(_ -> 0x00, Val(EXCEPTION_NAME_LEN)),
++                             ntuple(_ -> 0x00, Val(EXCEPTION_REASON_LEN)),
++                             0, ntuple(_ -> ExceptionFrame_st(), Val(EXCEPTION_MAX_FRAMES)))
+ end
+ 
+ # Access fields through typed device pointers derived from the host struct layout.
+--- a/src/memory.jl
++++ b/src/memory.jl
+@@ -34,7 +34,12 @@
+ Base.sizeof(managed::Managed) = sizeof(managed.mem)
+ 
+ function lock_managed(managed::AbstractVector{<:Managed})
+-    locked = unique(managed)
++    # Deduplicate by identity rather than Base.unique's generic in! on an
++    # abstract element type. Locks still follow the same stable global order.
++    locked = eltype(managed)[]
++    for memory in managed
++        any(x -> x === memory, locked) || push!(locked, memory)
++    end
+     sort!(locked; by=memory -> objectid(memory.lock))
+     for memory in locked
+         lock(memory.lock)
+@@ -268,3 +273,21 @@
+         nothing
+     end
+ end
++
++# A finite dispatcher for the built-in allocation layouts in a sealed image.
++function sealed_take_ownership!(@nospecialize(managed))
++    if managed isa Managed{cl.SharedVirtualMemory}
++        take_ownership!(managed)
++    elseif managed isa Managed{cl.Buffer}
++        take_ownership!(managed)
++    elseif managed isa Managed{cl.UnifiedDeviceMemory}
++        take_ownership!(managed)
++    elseif managed isa Managed{cl.UnifiedHostMemory}
++        take_ownership!(managed)
++    elseif managed isa Managed{cl.UnifiedSharedMemory}
++        take_ownership!(managed)
++    else
++        throw(ArgumentError("Unsupported sealed OpenCL allocation"))
++    end
++    return
++end

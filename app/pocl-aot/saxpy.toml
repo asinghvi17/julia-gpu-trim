@@ -1,0 +1,9 @@
+options = "(name = nothing,)"
+julia = "1.13.3"
+device = "cpu-haswell-Intel(R) Core(TM) Ultra 9 285K"
+opencl = "1.0.0"
+signature = "Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.StaticSize{(64,)}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CLDeviceVector{Float32, 1}, Float32, OpenCL.Const{Float32, 1, 1}}"
+extensions = ["cl_khr_fp64"]
+entry = "_Z10gpu_saxpy_16CompilerMetadataI11DynamicSize12DynamicCheckv16CartesianIndicesILi1E5TupleI5OneToI5Int64EEE7NDRangeILi1ES0_10StaticSizeI5_64__ES8_vvE8NDLaunchI5Int32EvE13CLDeviceArrayI7Float32Li1ELi1EESI_5ConstISI_Li1ELi1EE"
+sha256 = "ab56b7a6f95253e6beb7bf8213bc4cf1cabdd6299f72ef7c86a8690eaf5b4d2c"
+spirv = "1.4"

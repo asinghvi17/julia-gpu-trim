@@ -2,7 +2,8 @@
 
 Start with the main-branch pins and apply all CUT-01..06 patches from `../cuda/`,
 then AMD-04/05 from `../amdgpu/`. The four shared CUT patches apply once.
-All eight apply cleanly together; no rebasing or replacement is needed.
+All eight (CUT + AMD) apply cleanly together, then DUAL-01 makes nine;
+no rebasing or replacement is needed.
 Apply the additional patches here last, using `git apply --check` first.
 `app/dual-vendor/setup.jl` reconstructs and checks this order.
 
@@ -11,6 +12,11 @@ in sealed mode. The fixed HIP library must load, export `hipInit` and
 `hipGetDeviceCount`, initialize successfully and report at least one device.
 Missing libraries, symbols, drivers and devices return false quietly. The result
 is process-local lazy state. JIT checks retain their original behavior.
+During image generation the probe returns false before loading HIP.
+`OncePerProcess` discards this build-time value. Setup also disables AK's
+`AMDGPUExt` workload through its extension UUID and local preferences, preventing
+native pool/context/device/stream state from entering the image even with
+visible GPUs. Build visibility masks remain an additional precaution.
 No compiler, context, allocation, provider discovery or dynamic Julia dispatch
 is needed by the sealed probe. HIP is retained after loading, matching the
 normal ccall loader's library lifetime.

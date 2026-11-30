@@ -9,9 +9,14 @@ mkpath(env)
 mkpath(src)
 # Give the extension preference a UUID, as in the validated CUDA project.
 open(joinpath(env, "Project.toml"), "w") do io
-    TOML.print(io, Dict("extras"=>Dict("CUDACoreExt"=>"8355281b-1eec-5d17-8577-912bb78cd000")))
+    TOML.print(io, Dict("extras"=>Dict(
+        "CUDACoreExt"=>"8355281b-1eec-5d17-8577-912bb78cd000",
+        "AMDGPUExt"=>"544445f2-3e6b-5af9-8f9e-b89ccd7b6554")))
 end
 cp(joinpath(repo, "environment/LocalPreferences.toml"), joinpath(env, "LocalPreferences.toml"))
+open(joinpath(env, "LocalPreferences.toml"), "a") do io
+    write(io, "\n[AMDGPUExt]\nprecompile_workload = false\n")
+end
 Pkg.activate(env)
 versions = ["CUDA"=>v"6.5.1", "CUDACore"=>v"6.5.1", "AMDGPU"=>v"2.13.1",
     "GPUCompiler"=>v"2.25.0", "GPUArrays"=>v"12.3.0", "GPUToolbox"=>v"3.7.0",
@@ -20,9 +25,9 @@ versions = ["CUDA"=>v"6.5.1", "CUDACore"=>v"6.5.1", "AMDGPU"=>v"2.13.1",
     "AMDGPU_LLVM_Backend_jll"=>v"23.1.6+1", "CEnum"=>v"1.0.0",
     "CompilerCaching"=>v"0.4.5", "JLLWrappers"=>v"1.8.0", "LazyJLLWrappers"=>v"1.2.7",
     "CUDA_Driver_jll"=>v"13.5.0+1", "CUDA_Runtime_jll"=>v"0.25.0+3",
-    "CUDA_Compiler_jll"=>v"0.6.8+0"]
+    "CUDA_Compiler_jll"=>v"0.6.8+0", "AcceleratedKernels"=>v"0.5.14",
+    "Preferences"=>v"1.6.1", "KernelInterface"=>v"0.4.7"]
 Pkg.add([PackageSpec(; name, version) for (name, version) in versions])
-Pkg.add(["Preferences", "KernelInterface"])
 patches = String[]
 for dir in ("cuda", "amdgpu", "dual")
     append!(patches, sort(filter(f -> endswith(f, ".patch"),

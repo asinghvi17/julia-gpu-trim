@@ -22,10 +22,13 @@ Rationale: Probe the fixed HIP provider quietly without runtime compiler or cont
      elseif component == :lld
 --- a/src/sealed.jl
 +++ b/src/sealed.jl
-@@ -1,3 +1,21 @@
+@@ -1,3 +1,24 @@
 +# Probe only the fixed HIP provider; no compiler, discovery, context or allocation.
 +# Keep a successfully opened provider resident, as the normal ccall loader does.
 +function init_sealed_functional()
++    # Native handles must never enter an image. OncePerProcess discards this
++    # build-time result, so the runtime process can probe its own devices.
++    ccall(:jl_generating_output, Cint, ()) != 0 && return false
 +    try
 +        handle = Libdl.dlopen(libamdhip64; throw_error=false)
 +        handle === nothing && return false

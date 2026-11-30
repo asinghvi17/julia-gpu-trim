@@ -26,12 +26,14 @@ Builds use stock JuliaC, `--experimental --trim=safe`, one precompile task and
 a 40-minute cap. The build script waits until Linux `MemAvailable` is at least
 6 GiB. It creates no `--bundle` output. Keep only one build/precompile active.
 Tests reject native stderr even when the executable exits zero.
-The build hides both vendors' devices, including from dependency precompile
-workloads. Building with AMD visible let AcceleratedKernels create native pool
-state during image construction; the resulting executable failed its first
-allocation with `hipMemPoolGetAttribute` returning `hipErrorInvalidValue`.
-If invoking JuliaC directly, set `CUDA_VISIBLE_DEVICES=-1`,
-`HIP_VISIBLE_DEVICES=-1` and `ROCR_VISIBLE_DEVICES=-1` for the build too.
+DUAL-01 makes sealed `AMDGPU.functional()` false during image generation;
+`OncePerProcess` discards that result before runtime. Setup also disables AK's
+`AMDGPUExt` precompile workload by UUID, as for `CUDACoreExt`. These package and
+preference fixes prevent native AMD pool/context/device/stream state from being
+serialized. Such stale pool handles caused `hipMemPoolGetAttribute` to return
+`hipErrorInvalidValue` on the first runtime allocation. The build still hides
+both vendors as an additional precaution. Setup pins AcceleratedKernels 0.5.14,
+Preferences 1.6.1 and KernelInterface 0.4.7 along with the GPU packages.
 `hide-drivers.c` is test-only loader fault injection; it is never linked into
 the executable. The normal hidden-CUDA run also probes the real missing HIP
 provider on this NVIDIA host.

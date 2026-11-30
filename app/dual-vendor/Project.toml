@@ -23,3 +23,4 @@ ROCm_Runtime_Discovery = "0bf8d700-1fac-4a41-93ae-0195dedb3a15"
 
 [extras]
 CUDACoreExt = "8355281b-1eec-5d17-8577-912bb78cd000"
+AMDGPUExt = "544445f2-3e6b-5af9-8f9e-b89ccd7b6554"

@@ -26,6 +26,12 @@ Builds use stock JuliaC, `--experimental --trim=safe`, one precompile task and
 a 40-minute cap. The build script waits until Linux `MemAvailable` is at least
 6 GiB. It creates no `--bundle` output. Keep only one build/precompile active.
 Tests reject native stderr even when the executable exits zero.
+The build hides both vendors' devices, including from dependency precompile
+workloads. Building with AMD visible let AcceleratedKernels create native pool
+state during image construction; the resulting executable failed its first
+allocation with `hipMemPoolGetAttribute` returning `hipErrorInvalidValue`.
+If invoking JuliaC directly, set `CUDA_VISIBLE_DEVICES=-1`,
+`HIP_VISIBLE_DEVICES=-1` and `ROCR_VISIBLE_DEVICES=-1` for the build too.
 `hide-drivers.c` is test-only loader fault injection; it is never linked into
 the executable. The normal hidden-CUDA run also probes the real missing HIP
 provider on this NVIDIA host.
@@ -37,8 +43,11 @@ shutdown warnings with system HIP 7.1.52801. The executable does not discover
 or download ROCm. To select a different soname or absolute provider, change
 the `sealed_hip_library` preference and rebuild.
 
-Native AMD execution remains a homebox check. Run with CUDA hidden and require
-`backend: AMD gfx1200`, the final AMD PASS line, exit zero and empty stderr.
+Native AMD execution passes on homebox with Julia 1.13.4 and artifact HIP
+7.17.26434; see the report for results and the build fix above. Run with
+`CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES=0` and require `backend: AMD gfx1200`,
+the final AMD PASS line, exit zero and empty stderr. Explicit HIP visibility
+matters: this provider inherits an empty CUDA mask when the HIP mask is unset.
 An unavailable HIP provider returns `no AMD device`, which is not AMD kernel
 validation. These are non-bundled executables; matching Julia runtime libraries
 and any recorded native dependencies must be installed on the destination.

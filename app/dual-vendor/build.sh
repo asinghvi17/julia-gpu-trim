@@ -7,6 +7,9 @@ PROJECT=${PROJECT:?set PROJECT to the reconstructed sealed environment}
 BUILD_ROOT=${BUILD_ROOT:-$TMPDIR/dual-build}
 LOG_ROOT=${LOG_ROOT:-$TMPDIR/dual-logs}
 export JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_NUM_THREADS=1 JULIA_PKG_PRECOMPILE_AUTO=0
+# Dependency precompile workloads must not create native GPU handles in the
+# output image. In particular, AcceleratedKernels probes AMDGPU.functional().
+export CUDA_VISIBLE_DEVICES=-1 HIP_VISIBLE_DEVICES=-1 ROCR_VISIBLE_DEVICES=-1
 mkdir -p "$BUILD_ROOT" "$LOG_ROOT"
 while [[ $(awk '/MemAvailable:/ {print $2}' /proc/meminfo) -lt 6291456 ]]; do
     echo 'Waiting for 6 GiB available memory'

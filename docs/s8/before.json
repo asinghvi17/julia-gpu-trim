@@ -1,0 +1,160 @@
+{
+  "allocated_bytes": 3065389056,
+  "sections_allocated_bytes": {
+    "bin": 16904192,
+    "lib": 96063488,
+    "share": 2952417280
+  },
+  "artifacts": [
+    {
+      "jll": "CUDA_Compiler_jll",
+      "artifact": "CUDA_Compiler",
+      "hash": "b108139a620be505f222be2fede49108e3cceaa6",
+      "allocated_bytes": 510504960
+    },
+    {
+      "jll": "CUDA_Driver_jll",
+      "artifact": "CUDA_Driver",
+      "hash": "4683b79a013af4321cd330b53d9449143097d481",
+      "allocated_bytes": 496402432
+    },
+    {
+      "jll": "CUDA_Runtime_jll",
+      "artifact": "CUDA_Runtime",
+      "hash": "0340235afe7476411be85659a193348573bb6e11",
+      "allocated_bytes": 1478418432
+    },
+    {
+      "jll": "Hwloc_jll",
+      "artifact": "Hwloc",
+      "hash": "426102145abad49378a5aa6c9d3c4555ae1c129f",
+      "allocated_bytes": 9191424
+    },
+    {
+      "jll": "LIEF_Patchelf_jll",
+      "artifact": "LIEF_Patchelf",
+      "hash": "bf1211c23e54b35697d5dd4e573003ae82628d6f",
+      "allocated_bytes": 11005952
+    },
+    {
+      "jll": "LLVMExtra_jll",
+      "artifact": "LLVMExtra",
+      "hash": "497e6867eee68548c6b7d72d045be0d01bf88002",
+      "allocated_bytes": 20574208
+    },
+    {
+      "jll": "LLVMOpenMP_jll",
+      "artifact": "LLVMOpenMP",
+      "hash": "8c43ea62ea45fcb667c7678a1f49af2cf184f502",
+      "allocated_bytes": 3121152
+    },
+    {
+      "jll": "LMDB_jll",
+      "artifact": "LMDB",
+      "hash": "9a3165f3e209c961dde814eb753dedae2350f28f",
+      "allocated_bytes": 2404352
+    },
+    {
+      "jll": "LibTracyClient_jll",
+      "artifact": "LibTracyClient",
+      "hash": "9d33d16a275607441fefee4a95a5e51a57c5d35c",
+      "allocated_bytes": 1748992
+    },
+    {
+      "jll": "Libiconv_jll",
+      "artifact": "Libiconv",
+      "hash": "3ac479fdd37acfa8d43490599dab3e7c6cc2049d",
+      "allocated_bytes": 4468736
+    },
+    {
+      "jll": "Libiconv_jll",
+      "artifact": "Libiconv-extract_log",
+      "hash": "4fb0e868b13b87b817caaf8da0397af0dcb9888e",
+      "allocated_bytes": 40960
+    },
+    {
+      "jll": "Libiconv_jll",
+      "artifact": "Libiconv-build_log",
+      "hash": "6fec4f6faa6a9e036dd3ac20490a6ba390550007",
+      "allocated_bytes": 126976
+    },
+    {
+      "jll": "NVPTX_LLVM_Backend_jll",
+      "artifact": "NVPTX_LLVM_Backend",
+      "hash": "617345f26f0d927cb24c6dac130983531d5c86d7",
+      "allocated_bytes": 24449024
+    },
+    {
+      "jll": "SLEEF_jll",
+      "artifact": "SLEEF",
+      "hash": "93c4f3f7c22636c4b9446ceeb47a0dedd921138a",
+      "allocated_bytes": 22220800
+    },
+    {
+      "jll": "SPIRV_LLVM_Backend_jll",
+      "artifact": "SPIRV_LLVM_Backend",
+      "hash": "78488fa1576144c4ed4b98e1f049bdcb8df433de",
+      "allocated_bytes": 25047040
+    },
+    {
+      "jll": "SPIRV_Tools_jll",
+      "artifact": "SPIRV_Tools",
+      "hash": "8769e627f0911e0e6ab9b58f5961768a06de3e61",
+      "allocated_bytes": 12128256
+    },
+    {
+      "jll": "XML2_jll",
+      "artifact": "XML2-build_log",
+      "hash": "fac6d5805676cc6c3bd1697711e8fb286e6e7dc5",
+      "allocated_bytes": 28672
+    },
+    {
+      "jll": "XML2_jll",
+      "artifact": "XML2",
+      "hash": "1e26ca2fa5c67dd706e1f7adb1adcaa713c016ed",
+      "allocated_bytes": 5582848
+    },
+    {
+      "jll": "XML2_jll",
+      "artifact": "XML2-extract_log",
+      "hash": "a01c5d0e60e214b385c628e718c004566deeb4b8",
+      "allocated_bytes": 24576
+    },
+    {
+      "jll": "Xorg_libpciaccess_jll",
+      "artifact": "Xorg_libpciaccess",
+      "hash": "f36f3fe2fef57e1f6dc8a55991543cf71bfa6ce0",
+      "allocated_bytes": 114688
+    },
+    {
+      "jll": "pocl_standalone_jll",
+      "artifact": "pocl_standalone",
+      "hash": "2ec71567a8e6a937f682d5f3553e1c2ffc0091a9",
+      "allocated_bytes": 322981888
+    },
+    {
+      "jll": "tree_sitter_gcn_jll",
+      "artifact": "tree_sitter_gcn",
+      "hash": "5ea3a86739adb80965f2b041cf3272fc0ae19e72",
+      "allocated_bytes": 69632
+    },
+    {
+      "jll": "tree_sitter_llvm_jll",
+      "artifact": "tree_sitter_llvm",
+      "hash": "c4ad5d9b1f08fc2394a0cbf1fa38455d24ca60a4",
+      "allocated_bytes": 1392640
+    },
+    {
+      "jll": "tree_sitter_ptx_jll",
+      "artifact": "tree_sitter_ptx",
+      "hash": "b062f9a07d1af8d036d528a1d12460889f52e958",
+      "allocated_bytes": 110592
+    },
+    {
+      "jll": "tree_sitter_spirv_jll",
+      "artifact": "tree_sitter_spirv",
+      "hash": "9902bb5e4446d262075e91ceda2d9020770c0eca",
+      "allocated_bytes": 49152
+    }
+  ]
+}

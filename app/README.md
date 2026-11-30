@@ -42,9 +42,10 @@ explicit target (`capture*.jl`, `runtime_codegen=true`) and assembled with the p
 ptxas (`assemble.jl`). `*-meta.toml` records provenance; `SHA256SUMS` covers payloads and
 metadata. The sealed runtime loads cubins, never PTX.
 
-Four sealed JLL initializer stubs remain (`stubs.jl`: PoCL, Hwloc, XML2, Libiconv); they are
-unused by these CUDA programs. Driver, runtime, compiler, LLVMExtra and both
-compiler-backend JLL initializers are real. Other kernels, broadcasts or element types need
+The sealed application stubs ten unused compiler/PoCL JLL initializers (`stubs.jl`);
+see [S8](../patches/S8-README.md) for the list and the explicit artifact-free bundle mode.
+With S8, the runtime/compiler/NVPTX JLLs are omitted by CUDACore, and the driver package
+uses the host driver without an artifact. Other kernels, broadcasts or element types need
 new enrollment; this is not full CUDA umbrella enrollment.
 
 CPU-runnable checks: `test-cache.jl`, `test-ka-cache.jl` (sealed environment), the

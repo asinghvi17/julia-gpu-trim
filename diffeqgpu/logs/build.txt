@@ -1,0 +1,5 @@
+stock_juliac --experimental --trim=safe: exit=0 errors=0 warnings=0 seconds=299
+binary_bytes=18634984
+build_attempts=1
+raw_build_warnings=0
+stock_verifier=unchanged

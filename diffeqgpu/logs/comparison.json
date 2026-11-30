@@ -1,0 +1,54 @@
+[
+  {
+    "gpu": 0,
+    "mode": "adaptive",
+    "trajectories": 4096,
+    "atol": 0.0003,
+    "rtol": 0.0003,
+    "max_abs_error": 0.0,
+    "max_relative_error": 0.0,
+    "failed_components": 0,
+    "exact_endpoint_text": true,
+    "reference": "diffeqgpu/reference/final-states-gpu0.csv",
+    "actual": "diffeqgpu/results/lv-cut-gpu0-adaptive.csv"
+  },
+  {
+    "gpu": 0,
+    "mode": "fixed",
+    "trajectories": 4096,
+    "atol": 0.0003,
+    "rtol": 0.0003,
+    "max_abs_error": 0.0002728999999999093,
+    "max_relative_error": 0.00015507233180593719,
+    "failed_components": 0,
+    "exact_endpoint_text": false,
+    "reference": "diffeqgpu/reference/final-states-gpu0.csv",
+    "actual": "diffeqgpu/results/lv-cut-gpu0-fixed.csv"
+  },
+  {
+    "gpu": 1,
+    "mode": "adaptive",
+    "trajectories": 4096,
+    "atol": 0.0003,
+    "rtol": 0.0003,
+    "max_abs_error": 0.0,
+    "max_relative_error": 0.0,
+    "failed_components": 0,
+    "exact_endpoint_text": true,
+    "reference": "diffeqgpu/reference/final-states-gpu1.csv",
+    "actual": "diffeqgpu/results/lv-cut-gpu1-adaptive.csv"
+  },
+  {
+    "gpu": 1,
+    "mode": "fixed",
+    "trajectories": 4096,
+    "atol": 0.0003,
+    "rtol": 0.0003,
+    "max_abs_error": 0.0002728999999999093,
+    "max_relative_error": 0.00015507233180593719,
+    "failed_components": 0,
+    "exact_endpoint_text": false,
+    "reference": "diffeqgpu/reference/final-states-gpu1.csv",
+    "actual": "diffeqgpu/results/lv-cut-gpu1-fixed.csv"
+  }
+]

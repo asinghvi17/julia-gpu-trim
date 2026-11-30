@@ -1,0 +1,54 @@
+Rationale: Dispatch kernel launches with concrete Val{true}/Val{false} arguments for runtime Boolean saving modes.
+
+--- a/src/ensemblegpukernel/lowerlevel_solve.jl
++++ b/src/ensemblegpukernel/lowerlevel_solve.jl
+@@ -52,6 +52,17 @@
+ """
+ function vectorized_solve end
+ 
++# Split a runtime Bool into finite Val arguments before KA vararg dispatch.
++@inline function _launch_ode_kernel(kernel::K, args::A, save_everystep::Bool, ndrange) where {K, A}
++    if save_everystep
++        kernel(args..., Val(true); ndrange)
++    else
++        kernel(args..., Val(false); ndrange)
++    end
++    return nothing
++end
++
++
+ 
+ function _kernel_transfer(backend, x::AbstractArray)
+     dest = allocate(backend, eltype(x), size(x))
+@@ -132,11 +143,9 @@
+         @warn "Running the kernel on CPU"
+     end
+ 
+-    ode_solve_kernel(backend)(
+-        probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, device_tstops,
+-        saveat_converted, Val(save_everystep);
+-        ndrange = length(probs)
+-    )
++    _launch_ode_kernel(ode_solve_kernel(backend),
++        (probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, device_tstops,
++            saveat_converted), save_everystep, length(probs))
+ 
+     return ts, us
+ end
+@@ -349,12 +358,10 @@
+         @warn "Running the kernel on CPU"
+     end
+ 
+-    ode_asolve_kernel(backend)(
+-        probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, device_tstops,
+-        _pack_kernel_scalar(backend, abstol), _pack_kernel_scalar(backend, reltol),
+-        saveat_converted, Val(save_everystep);
+-        ndrange = length(probs)
+-    )
++    _launch_ode_kernel(ode_asolve_kernel(backend),
++        (probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, device_tstops,
++            _pack_kernel_scalar(backend, abstol), _pack_kernel_scalar(backend, reltol),
++            saveat_converted), save_everystep, length(probs))
+ 
+     return ts, us
+ end

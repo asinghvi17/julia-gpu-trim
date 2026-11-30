@@ -1,0 +1,29 @@
+NAME = adaptive
+F = typeof(DiffEqGPU.gpu_ode_asolve_kernel)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{DiffEqGPU.KernelODEProblem{SVector{2, Float32}, Tuple{Float32, Float32}, false, SVector{4, Float32}, ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, GPUTsit5, CuDeviceMatrix{SVector{2, Float32}, 1}, CuDeviceMatrix{Float32, 1}, Float32, CallbackSet{Tuple{}, Tuple{}}, Nothing, Float32, Float32, Nothing, Val{false}}
+KA_OPTIONS = NamedTuple()
+LAUNCH = NDLaunch{Int32}
+WORKGROUP = nothing
+CONFIG = CompilerConfig for GPUCompiler.PTXCompilerTarget
+LLVM_PTX = 9.2.0
+PTXAS_PTX = 9.3.0
+
+NAME = fixed
+F = typeof(DiffEqGPU.gpu_ode_solve_kernel)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{DiffEqGPU.KernelODEProblem{SVector{2, Float32}, Tuple{Float32, Float32}, false, SVector{4, Float32}, ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, GPUTsit5, CuDeviceMatrix{SVector{2, Float32}, 1}, CuDeviceMatrix{Float32, 1}, Float32, CallbackSet{Tuple{}, Tuple{}}, Nothing, Nothing, Val{false}}
+KA_OPTIONS = NamedTuple()
+LAUNCH = NDLaunch{Int32}
+WORKGROUP = nothing
+CONFIG = CompilerConfig for GPUCompiler.PTXCompilerTarget
+LLVM_PTX = 9.2.0
+PTXAS_PTX = 9.3.0
+
+NAME = fill
+F = typeof(DiffEqGPU.gpu__fill_time_kernel!)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceMatrix{Float32, 1}, Float32}
+KA_OPTIONS = NamedTuple()
+LAUNCH = NDLaunch{Int32}
+WORKGROUP = nothing
+CONFIG = CompilerConfig for GPUCompiler.PTXCompilerTarget
+LLVM_PTX = 9.2.0
+PTXAS_PTX = 9.3.0

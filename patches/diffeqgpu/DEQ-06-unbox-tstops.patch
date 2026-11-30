@@ -1,0 +1,39 @@
+Rationale: Keep captured host tstops separate from its adapted device value to avoid Core.Box.
+
+--- a/src/ensemblegpukernel/lowerlevel_solve.jl
++++ b/src/ensemblegpukernel/lowerlevel_solve.jl
+@@ -126,14 +126,14 @@
+         us = allocate(backend, typeof(prob.u0), (length(saveat_converted), length(probs)))
+     end
+ 
+-    tstops = adapt(backend, tstops)
++    device_tstops = adapt(backend, tstops)
+ 
+     if backend isa CPU
+         @warn "Running the kernel on CPU"
+     end
+ 
+     ode_solve_kernel(backend)(
+-        probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, tstops,
++        probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, device_tstops,
+         saveat_converted, Val(save_everystep);
+         ndrange = length(probs)
+     )
+@@ -340,7 +340,7 @@
+ 
+     us = adapt(backend, us)
+     ts = adapt(backend, ts)
+-    tstops = adapt(backend, tstops)
++    device_tstops = adapt(backend, tstops)
+ 
+     if saveat_converted !== nothing
+         saveat_converted = adapt(backend, saveat_converted)
+@@ -350,7 +350,7 @@
+     end
+ 
+     ode_asolve_kernel(backend)(
+-        probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, tstops,
++        probs, alg, us, ts, _pack_kernel_scalar(backend, dt), callback, device_tstops,
+         _pack_kernel_scalar(backend, abstol), _pack_kernel_scalar(backend, reltol),
+         saveat_converted, Val(save_everystep);
+         ndrange = length(probs)

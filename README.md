@@ -6,7 +6,22 @@ registered as cubins while building the image, and selected from a sealed cache 
 runtime. Array types and cleanup actions are enrolled too. This is a working local
 patch set against specific releases, not an upstream feature or general kernel coverage.
 
-The supplied validation context reports two RTX A5000s:
+## Validation status
+
+| Profile | Julia | Safe trim errors / warnings | Execution |
+| --- | --- | --- | --- |
+| CUDA / CUT | 1.13.3 | 0 / 0, 6 programs | 12 / 12 GPU runs on two RTX A5000s |
+| DiffEqGPU Lotka–Volterra | 1.13.3 | 0 / 0 | Both GPUs pass: adaptive byte-identical; fixed max absolute error 2.7e-4 (0.0002729) |
+| AMDGPU gfx1200 | 1.13.4 | 0 / 0, 5 programs plus a lifecycle probe | All pass with artifact HIP, including native empty-depot checks |
+| POCL CPU CI lane | 1.13 | Green compatibility and regression lane | Existing trim baseline remains 445 errors / 4 warnings |
+
+These GPU results are supplied validation provenance; repository assembly ran no GPU
+tests. See the [AMDGPU report](docs/amdgpu/REPORT.md),
+[shared/backend factoring](docs/amdgpu/FACTORING.md), and
+[DiffEqGPU report](docs/diffeqgpu/REPORT.md). The POCL lane is green against its
+recorded baseline; it does not claim a trim-safe POCL runtime.
+
+The CUDA validation context reports two RTX A5000s:
 
 | Program | Trim errors / warnings | GPU runs |
 | --- | --- | --- |
@@ -73,7 +88,11 @@ All source snapshot commits use the caller's configured Git identity.
 | [CUT-06](patches/cuda/CUT-06-KernelAbstractions-finite-launch.patch) | KernelAbstractions 0.10.9 | Retain finite concrete launch modes when runtime codegen is disabled. |
 
 [STATS.json](patches/cuda/STATS.json) records 605 inserted / 167 deleted lines.
-`patches/diffeqgpu/` and `patches/amdgpu/` reserve future, separately validated work.
+[AMDGPU patches](patches/amdgpu/README.md) share CUT-01,02,03,06 and add AMD-04/05.
+[DiffEqGPU patches](patches/diffeqgpu/README.md) layer DEQ-01..09 on CUT-01..06.
+Applications, captures and small results live in `amd/` and `diffeqgpu/`;
+reproduction guides are in [docs/amdgpu](docs/amdgpu/REPRODUCE.md) and
+[docs/diffeqgpu](docs/diffeqgpu/REPRODUCE.md).
 
 The sm_86 cubins and metadata in `app/` are the supplied fixtures, checked by
 `app/SHA256SUMS`. Changing kernels, signatures, target architecture or compiler pins

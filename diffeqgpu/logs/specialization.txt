@@ -1,0 +1,3 @@
+FullSpecialize: asserted in phase-1/recapture/enrollment signature check
+New LV patch: no @nospecialize, inferencebarrier or ::Function callable erasure
+Reviewed CUT dispatcher/diagnostic annotations remain unchanged

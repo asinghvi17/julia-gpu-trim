@@ -1,0 +1,131 @@
+REQUEST 1
+F = typeof(DiffEqGPU.gpu__fill_time_kernel!)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceMatrix{Float32, 1}, Float32}
+OPTIONS = (name = nothing, always_inline = false, fastmath = false)
+
+REQUEST 2
+F = typeof(DiffEqGPU.gpu_ode_asolve_kernel)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{DiffEqGPU.KernelODEProblem{StaticArraysCore.SVector{2, Float32}, Tuple{Float32, Float32}, false, StaticArraysCore.SVector{4, Float32}, SciMLBase.ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, DiffEqGPU.GPUTsit5, CuDeviceMatrix{StaticArraysCore.SVector{2, Float32}, 1}, CuDeviceMatrix{Float32, 1}, Float32, SciMLBase.CallbackSet{Tuple{}, Tuple{}}, Nothing, Float32, Float32, Nothing, Val{false}}
+OPTIONS = (name = nothing, always_inline = false, fastmath = false)
+
+REQUEST 3
+F = typeof(DiffEqGPU.gpu_ode_solve_kernel)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{DiffEqGPU.KernelODEProblem{StaticArraysCore.SVector{2, Float32}, Tuple{Float32, Float32}, false, StaticArraysCore.SVector{4, Float32}, SciMLBase.ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, DiffEqGPU.GPUTsit5, CuDeviceMatrix{StaticArraysCore.SVector{2, Float32}, 1}, CuDeviceMatrix{Float32, 1}, Float32, SciMLBase.CallbackSet{Tuple{}, Tuple{}}, Nothing, Nothing, Val{false}}
+OPTIONS = (name = nothing, always_inline = false, fastmath = false)
+
+LAUNCH 1
+F = typeof(DiffEqGPU.gpu__fill_time_kernel!)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceMatrix{Float32, 1}, Float32}
+GROUPS = (11, 1, 1)
+ITEMS = (768, 1, 1)
+CONTEXT = KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}
+VALUE = KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}(nothing, CartesianIndices((8192,)), KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}(CartesianIndices((11,)), CartesianIndices((768,)), nothing), KernelAbstractions.NDLaunch{Int32}(), nothing)
+
+LAUNCH 2
+F = typeof(DiffEqGPU.gpu_ode_asolve_kernel)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{DiffEqGPU.KernelODEProblem{StaticArraysCore.SVector{2, Float32}, Tuple{Float32, Float32}, false, StaticArraysCore.SVector{4, Float32}, SciMLBase.ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, DiffEqGPU.GPUTsit5, CuDeviceMatrix{StaticArraysCore.SVector{2, Float32}, 1}, CuDeviceMatrix{Float32, 1}, Float32, SciMLBase.CallbackSet{Tuple{}, Tuple{}}, Nothing, Float32, Float32, Nothing, Val{false}}
+GROUPS = (128, 1, 1)
+ITEMS = (32, 1, 1)
+CONTEXT = KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}
+VALUE = KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}(nothing, CartesianIndices((4096,)), KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}(CartesianIndices((128,)), CartesianIndices((32,)), nothing), KernelAbstractions.NDLaunch{Int32}(), nothing)
+
+LAUNCH 3
+F = typeof(DiffEqGPU.gpu_ode_solve_kernel)
+TT = Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{DiffEqGPU.KernelODEProblem{StaticArraysCore.SVector{2, Float32}, Tuple{Float32, Float32}, false, StaticArraysCore.SVector{4, Float32}, SciMLBase.ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, DiffEqGPU.GPUTsit5, CuDeviceMatrix{StaticArraysCore.SVector{2, Float32}, 1}, CuDeviceMatrix{Float32, 1}, Float32, SciMLBase.CallbackSet{Tuple{}, Tuple{}}, Nothing, Nothing, Val{false}}
+GROUPS = (128, 1, 1)
+ITEMS = (32, 1, 1)
+CONTEXT = KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}
+VALUE = KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}(nothing, CartesianIndices((4096,)), KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}(CartesianIndices((128,)), CartesianIndices((32,)), nothing), KernelAbstractions.NDLaunch{Int32}(), nothing)
+
+JOB 1
+SOURCE = MethodInstance for DiffEqGPU.gpu__fill_time_kernel!(::KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, ::CuDeviceMatrix{Float32, 1}, ::Float32)
+CONFIG.target.cap = 8.6.0
+CONFIG.target.ptx = 9.2.0
+CONFIG.target.feature_set = baseline
+CONFIG.target.backend = nvptx
+CONFIG.target.debuginfo = true
+CONFIG.target.minthreads = nothing
+CONFIG.target.maxthreads = nothing
+CONFIG.target.blocks_per_sm = nothing
+CONFIG.target.maxregs = nothing
+CONFIG.target.fastmath = false
+CONFIG.target.system_atomics = true
+CONFIG.target.exitable = nothing
+CONFIG.target.unreachable = nothing
+CONFIG.params.sm = sm"86"
+CONFIG.params.ptx = 9.4.0
+CONFIG.kernel = true
+CONFIG.name = nothing
+CONFIG.entry_abi = specfunc
+CONFIG.always_inline = false
+CONFIG.opt_level = 2
+CONFIG.debug_level = 1
+CONFIG.libraries = true
+CONFIG.optimize = true
+CONFIG.cleanup = true
+CONFIG.validate = true
+CONFIG.strip = false
+CONFIG.toplevel = true
+CONFIG.only_entry = false
+
+JOB 2
+SOURCE = MethodInstance for DiffEqGPU.gpu_ode_asolve_kernel(::KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, ::CuDeviceVector{DiffEqGPU.KernelODEProblem{StaticArraysCore.SVector{2, Float32}, Tuple{Float32, Float32}, false, StaticArraysCore.SVector{4, Float32}, SciMLBase.ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, ::DiffEqGPU.GPUTsit5, ::CuDeviceMatrix{StaticArraysCore.SVector{2, Float32}, 1}, ::CuDeviceMatrix{Float32, 1}, ::Float32, ::SciMLBase.CallbackSet{Tuple{}, Tuple{}}, ::Nothing, ::Float32, ::Float32, ::Nothing, ::Val{false})
+CONFIG.target.cap = 8.6.0
+CONFIG.target.ptx = 9.2.0
+CONFIG.target.feature_set = baseline
+CONFIG.target.backend = nvptx
+CONFIG.target.debuginfo = true
+CONFIG.target.minthreads = nothing
+CONFIG.target.maxthreads = nothing
+CONFIG.target.blocks_per_sm = nothing
+CONFIG.target.maxregs = nothing
+CONFIG.target.fastmath = false
+CONFIG.target.system_atomics = true
+CONFIG.target.exitable = nothing
+CONFIG.target.unreachable = nothing
+CONFIG.params.sm = sm"86"
+CONFIG.params.ptx = 9.4.0
+CONFIG.kernel = true
+CONFIG.name = nothing
+CONFIG.entry_abi = specfunc
+CONFIG.always_inline = false
+CONFIG.opt_level = 2
+CONFIG.debug_level = 1
+CONFIG.libraries = true
+CONFIG.optimize = true
+CONFIG.cleanup = true
+CONFIG.validate = true
+CONFIG.strip = false
+CONFIG.toplevel = true
+CONFIG.only_entry = false
+
+JOB 3
+SOURCE = MethodInstance for DiffEqGPU.gpu_ode_solve_kernel(::KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicSize, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, ::CuDeviceVector{DiffEqGPU.KernelODEProblem{StaticArraysCore.SVector{2, Float32}, Tuple{Float32, Float32}, false, StaticArraysCore.SVector{4, Float32}, SciMLBase.ODEFunction{false, SciMLBase.FullSpecialize, typeof(Main.LVSweep.lotka), LinearAlgebra.UniformScaling{Bool}, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, Nothing, typeof(SciMLBase.DEFAULT_OBSERVED), Nothing, Nothing, Nothing, Nothing}, Base.Pairs{Symbol, Union{}, Nothing, @NamedTuple{}}, SciMLBase.StandardODEProblem}, 1}, ::DiffEqGPU.GPUTsit5, ::CuDeviceMatrix{StaticArraysCore.SVector{2, Float32}, 1}, ::CuDeviceMatrix{Float32, 1}, ::Float32, ::SciMLBase.CallbackSet{Tuple{}, Tuple{}}, ::Nothing, ::Nothing, ::Val{false})
+CONFIG.target.cap = 8.6.0
+CONFIG.target.ptx = 9.2.0
+CONFIG.target.feature_set = baseline
+CONFIG.target.backend = nvptx
+CONFIG.target.debuginfo = true
+CONFIG.target.minthreads = nothing
+CONFIG.target.maxthreads = nothing
+CONFIG.target.blocks_per_sm = nothing
+CONFIG.target.maxregs = nothing
+CONFIG.target.fastmath = false
+CONFIG.target.system_atomics = true
+CONFIG.target.exitable = nothing
+CONFIG.target.unreachable = nothing
+CONFIG.params.sm = sm"86"
+CONFIG.params.ptx = 9.4.0
+CONFIG.kernel = true
+CONFIG.name = nothing
+CONFIG.entry_abi = specfunc
+CONFIG.always_inline = false
+CONFIG.opt_level = 2
+CONFIG.debug_level = 1
+CONFIG.libraries = true
+CONFIG.optimize = true
+CONFIG.cleanup = true
+CONFIG.validate = true
+CONFIG.strip = false
+CONFIG.toplevel = true
+CONFIG.only_entry = false

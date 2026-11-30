@@ -1,0 +1,87 @@
+{
+  "new_or_rebased_package_patches": [],
+  "application_patches": [
+    {
+      "file": "LV-CUT-01-registration.patch",
+      "added": 11,
+      "removed": 14
+    }
+  ],
+  "CUT_01_through_06_changed": false,
+  "DEQ_01_through_09_rebased": false,
+  "build_attempts": 1,
+  "trim_errors": 0,
+  "trim_warnings": 0,
+  "binary_bytes": 18634984,
+  "validated_gpu_modes": [
+    "gpu0-adaptive",
+    "gpu0-fixed",
+    "gpu1-adaptive",
+    "gpu1-fixed"
+  ],
+  "package_patches": [
+    {
+      "patch": "DEQ-01-ka-compat.patch",
+      "package": "DiffEqGPU",
+      "added": 1,
+      "deleted": 1,
+      "rationale": "Permit KA 0.10 while retaining KA 0.9 compatibility for DiffEqGPU 3.21.6."
+    },
+    {
+      "patch": "DEQ-02-cudacore-extension.patch",
+      "package": "DiffEqGPU",
+      "added": 10,
+      "deleted": 2,
+      "rationale": "Support CUDA kernel backends through CUDACore without initializing unrelated vendor-library caches."
+    },
+    {
+      "patch": "DEQ-03-specialize-solve-keywords.patch",
+      "package": "DiffEqGPU",
+      "added": 4,
+      "deleted": 5,
+      "rationale": "Preserve callable keyword types (including callable structs) and avoid boxing the captured batch count."
+    },
+    {
+      "patch": "DEQ-04-propagate-ensemble-settings.patch",
+      "package": "DiffEqGPU",
+      "added": 1,
+      "deleted": 1,
+      "rationale": "Propagate static ensemble settings so zero CPU offload and a single batch do not retain unrelated CPU/distributed paths."
+    },
+    {
+      "patch": "DEQ-05-specialize-rng-forwarding.patch",
+      "package": "DiffEqGPU",
+      "added": 5,
+      "deleted": 5,
+      "rationale": "Carry the concrete RNG callable through all batch/problem/context forwarding helpers."
+    },
+    {
+      "patch": "DEQ-06-unbox-tstops.patch",
+      "package": "DiffEqGPU",
+      "added": 4,
+      "deleted": 4,
+      "rationale": "Keep captured host tstops separate from its adapted device value to avoid Core.Box."
+    },
+    {
+      "patch": "DEQ-07-static-isbits-problem-fields.patch",
+      "package": "DiffEqGPU",
+      "added": 1,
+      "deleted": 0,
+      "rationale": "Prove statically bitstype problem fields shareable before the existing value-based safety-copy check."
+    },
+    {
+      "patch": "DEQ-08-cudacore-bitstype-validation.patch",
+      "package": "CUDACore",
+      "added": 1,
+      "deleted": 1,
+      "rationale": "Accept known bitstypes directly before recursive inline-storage validation and its reflective diagnostics."
+    },
+    {
+      "patch": "DEQ-09-finite-save-mode-launch.patch",
+      "package": "DiffEqGPU",
+      "added": 18,
+      "deleted": 11,
+      "rationale": "Dispatch kernel launches with concrete Val{true}/Val{false} arguments for runtime Boolean saving modes."
+    }
+  ]
+}

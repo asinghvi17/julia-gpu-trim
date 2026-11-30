@@ -1,0 +1,16 @@
+Rationale: Fix the sealed HIP library at build time instead of resolving a runtime provider.
+
+--- a/src/libs.jl
++++ b/src/libs.jl
+@@ -17,6 +17,11 @@
+ 
+ import ROCm_Runtime
+ 
++# A sealed application fixes its HIP provider at build time. No runtime discovery.
++@static if !GPUCompiler.RUNTIME_CODEGEN
++    const libamdhip64 = @load_preference("sealed_hip_library", "libamdhip64.so.7")::String
++end
++
+ const local_rocm = ROCm_Runtime.local_preference === true
+ if local_rocm
+     using ROCm_Runtime_Discovery

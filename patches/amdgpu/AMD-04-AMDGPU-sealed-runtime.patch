@@ -1,0 +1,507 @@
+Rationale: Exact offline hsaco enrollment and typed runtime paths, preserving default JIT behavior.
+
+--- a/src/AMDGPU.jl
++++ b/src/AMDGPU.jl
+@@ -140,7 +140,9 @@
+ import .ROCKernels: ROCBackend
+ export ROCBackend
+ 
+-include("precompile.jl")
++include("sealed.jl")
++
++GPUCompiler.RUNTIME_CODEGEN && include("precompile.jl")
+ 
+ # Another ROCm in the environment keeps HIP from starting or breaks compilation far from
+ # the cause, so name it up front. Returns whether foreign ROCm libraries are loaded.
+@@ -204,6 +206,7 @@
+ end
+ 
+ function __init__()
++    GPUCompiler.RUNTIME_CODEGEN || return sealed_init!()
+     force_emulated = parse(Bool, get(ENV, "JULIA_AMDGPU_FORCE_EMULATED_SIGNALS", "0"))
+     Device.EMULATED_SIGNALS[] = force_emulated || isempty(libhsa_runtime64)
+ 
+--- a/src/ROCKernels.jl
++++ b/src/ROCKernels.jl
+@@ -131,6 +131,18 @@
+     return KI.Kernel(backend, ROCKernel(f, kernel))
+ end
+ 
++# The converted signature selected by KA, computable from null device arrays.
++function AMDGPU.Compiler.aot_signature(obj::KA.Kernel{ROCBackend}, args::Tuple;
++        ndrange, launch=KA.NDLaunch{Int32}())
++    KA.uses_collectives(obj.f) &&
++        throw(ArgumentError("Collectives require explicit sealed enrollment"))
++    range, _, iterspace, _ = KA.launch_config(obj, ndrange, nothing)
++    ctx = KA.mkcontext(obj, range, iterspace, launch; subgroups=nothing)
++    _, tt = KA.prepare_arguments(obj.backend, obj.f, ctx, args)
++    options = AMDGPU.Compiler.aot_options((; KA.compiler_options(obj)...))
++    return (; f=rocconvert(obj.f), tt, options)
++end
++
+ function KI.launch(obj::KI.Kernel{ROCBackend}, groups::Dims{3}, items::Dims{3},
+                    args::Tuple; kwargs...)
+     # KernelInterface has validated the launch geometry
+--- a/src/array.jl
++++ b/src/array.jl
+@@ -1,3 +1,8 @@
++const ROCArrayDataRef{B} = GPUCompiler.RUNTIME_CODEGEN ? DataRef{Managed{B},Any} :
++    Union{DataRef{Managed{B},typeof(pool_free)},DataRef{Managed{B},Returns{Nothing}}}
++storage_ref(f::F, managed::Managed{B}) where {F,B} = GPUCompiler.RUNTIME_CODEGEN ?
++    DataRef(f, managed) : DataRef{Managed{B},F}(f, managed)
++
+ """
+     ROCArray{T,N,B} <: AbstractGPUArray{T,N}
+ 
+@@ -17,7 +22,7 @@
+ `AMDGPU.zeros` / `AMDGPU.ones` / `AMDGPU.rand` constructors.
+ """
+ mutable struct ROCArray{T, N, B} <: AbstractGPUArray{T, N}
+-    buf::DataRef{Managed{B}}
++    buf::ROCArrayDataRef{B}
+     dims::Dims{N}
+     offset::Int  # offset of the data in memory, in bytes
+     # size of the data in memory, in bytes, excluding any selector bytes. for arrays of
+@@ -31,7 +36,7 @@
+         bufsize = Base.isbitsunion(T) ? maxsize + prod(dims) : maxsize
+         ref = GPUArrays.cached_alloc((ROCArray, AMDGPU.device(), B, bufsize)) do
+             @debug "Allocate `T=$T`, `dims=$dims`: $(Base.format_bytes(bufsize))"
+-            DataRef(pool_free, pool_alloc(B, bufsize))
++            storage_ref(pool_free, pool_alloc(B, bufsize))
+         end
+         return finalizer(unsafe_free!, new{T, N, B}(ref, dims, 0, maxsize))
+     end
+@@ -437,7 +442,7 @@
+     else
+         Returns(nothing)
+     end
+-    dref = DataRef(finalize_buffer, managed)
++    dref = storage_ref(finalize_buffer, managed)
+     return ROCArray{T, N}(dref, dims)
+ end
+ 
+@@ -672,7 +677,7 @@
+     end
+     unsafe_free!(A)
+ 
+-    A.buf = DataRef(pool_free, managed)
++    A.buf = storage_ref(pool_free, managed)
+     A.dims = (n,)
+     A.offset = 0
+     A.maxsize = maxsize
+--- a/src/compiler/Compiler.jl
++++ b/src/compiler/Compiler.jl
+@@ -27,5 +27,6 @@
+ include("output_context.jl")
+ include("dynamic_memory.jl")
+ include("codegen.jl")
++include("aot.jl")
+ 
+ end
+--- /dev/null
++++ b/src/compiler/aot.jl
+@@ -0,0 +1,69 @@
++# Exact sealed-image registry. Capture uses hipcompile offline, never hipfunction.
++struct AOTCacheMiss <: Exception
++    f::Type
++    tt::Type
++    options::NamedTuple
++end
++Base.showerror(io::IO, ::AOTCacheMiss) =
++    print(io, "AOT kernel cache miss; runtime GPU compilation is disabled")
++
++const AOTHandles = Vector{Tuple{HIP.HIPContext,HIP.HIPFunction}}
++init_aot_handles() = AOTHandles()
++
++struct AOTImage
++    image::Vector{UInt8}
++    entry::String
++    arch::String
++    sites::Vector{GPUCompiler.ExceptionSite}
++    handles::Base.OncePerProcess{AOTHandles,typeof(init_aot_handles)}
++end
++
++function AOTImage(::Type{F}, ::Type{TT}, image::Vector{UInt8}, entry::String,
++                  arch::String, sites::Vector{GPUCompiler.ExceptionSite}) where {F,TT}
++    length(image) >= 64 && view(image, 1:4) == b"\x7fELF" && image[5] == 2 ||
++        throw(ArgumentError("AOT registry requires an ELF64 hsaco"))
++    image[19] == 224 && image[20] == 0 ||
++        throw(ArgumentError("AOT image is not an AMDGPU code object"))
++    image[17] == 3 && image[18] == 0 && image[8] == 64 ||
++        throw(ArgumentError("AOT registry requires an AMD HSA shared code object"))
++    # ELF EF_AMDGPU_MACH_AMDGCN_GFX1200, with no target feature flags.
++    view(image, 49:52) == UInt8[0x48,0,0,0] ||
++        throw(ArgumentError("AOT image is not a baseline gfx1200 code object"))
++    entry == GPUCompiler.mangle_sig(Tuple{F,TT.parameters...}) ||
++        throw(ArgumentError("AOT entry does not match the enrolled signature"))
++    # The object must contain the enrolled kernel's exported entry.
++    found = findfirst(codeunits(entry * "\0"), image)
++    found === nothing && throw(ArgumentError("AOT image has no registered entry"))
++    arch == "gfx1200" || throw(ArgumentError("Only gfx1200 is enrolled"))
++    AOTImage(image, entry, arch, sites, Base.OncePerProcess{AOTHandles}(init_aot_handles))
++end
++
++@generated function aot_options(options::NamedTuple{names}) where {names}
++    keep = Tuple(sort!([n for n in names if n !== :name]))
++    :(NamedTuple{$keep}(options))
++end
++
++aot_image(::Type{F}, ::Type{TT}, options::NamedTuple) where {F,TT} =
++    throw(AOTCacheMiss(F, TT, options))
++
++function aot_hipfunction(f::F, ::Type{TT}, options::NamedTuple) where {F,TT}
++    key = aot_options(options)
++    image = aot_image(F, TT, key)::AOTImage
++    dev = AMDGPU.device()
++    first(split(HIP.gcn_arch(dev), ':')) == image.arch ||
++        throw(ArgumentError("No compatible enrolled hsaco for this device"))
++    ctx = AMDGPU.context()
++    Base.@lock hipfunction_lock begin
++        handles = image.handles()
++        for (cached_ctx, fun) in handles
++            cached_ctx === ctx && return Runtime.HIPKernel{F,TT}(f, fun)
++        end
++        mod = HIP.HIPModule(image.image)
++        fun = HIP.HIPFunction(mod, image.entry, Symbol[])
++        AMDGPU.register_exception_sites!(fun, image.sites)
++        ccall(:jl_generating_output, Cint, ()) == 0 && push!(handles, (ctx, fun))
++        return Runtime.HIPKernel{F,TT}(f, fun)
++    end
++end
++
++function aot_signature end
+--- a/src/compiler/codegen.jl
++++ b/src/compiler/codegen.jl
+@@ -311,6 +311,7 @@
+ """
+ function hipfunction(f::F, tt::TT = Tuple{}; kwargs...) where {F, TT}
+     kw = values(kwargs)
++    GPUCompiler.RUNTIME_CODEGEN || return aot_hipfunction(f, tt, kw)
+     dev = AMDGPU.device()
+     fun = GPUCompiler.cached_lookup(KernelLinker(F, tt, dev, kw), HIP.HIPFunction, F, tt,
+                                     (dev, kw))
+--- a/src/exception_handler.jl
++++ b/src/exception_handler.jl
+@@ -79,6 +79,10 @@
+ end
+ 
+ function KernelState(dev::HIPDevice, fun::HIP.HIPFunction)
++    if !GPUCompiler.RUNTIME_CODEGEN
++        isempty(fun.global_hostcalls) || throw(ArgumentError("Hostcalls are not enrolled in the sealed runtime"))
++        return KernelState(exception_info(dev), fun.handle, C_NULL, C_NULL, C_NULL, C_NULL)
++    end
+     global_hostcalls = fun.global_hostcalls
+     malloc_ptr = :malloc_hostcall in global_hostcalls ?
+         Compiler.create_malloc_hostcall!() : C_NULL
+--- a/src/highlevel.jl
++++ b/src/highlevel.jl
+@@ -38,7 +38,7 @@
+ )
+     HIP.synchronize(stm; blocking)
+     throw_if_exception(stm.device)
+-    stop_hostcalls || return
++    (!GPUCompiler.RUNTIME_CODEGEN || !stop_hostcalls) && return
+ 
+     # Stop any running global hostcall.
+     global_hostcall_names = (
+--- a/src/hip/HIP.jl
++++ b/src/hip/HIP.jl
+@@ -77,7 +77,7 @@
+ 
+ context!(context::HIPContext) = context!(context.context)
+ context!(context::hipCtx_t) = hipCtxSetCurrent(context)
+-function context!(f::Base.Callable, context::HIPContext)
++function context!(f::F, context::HIPContext) where {F}
+     old_context_ref = Ref{hipCtx_t}()
+     hipCtxGetCurrent(old_context_ref)
+     context!(context)
+@@ -107,7 +107,7 @@
+ """
+ function device_synchronize(; blocking::Bool = false)
+     if use_nonblocking_synchronize && !blocking && !GC.in_finalizer()
+-        res = cooperative_wait(worker_device_synchronize, AMDGPU.device())
++        res = cooperative_wait(worker_device_synchronize, AMDGPU.device(); static=Val(!AMDGPU.GPUCompiler.RUNTIME_CODEGEN))
+         check(something(res))
+     else
+         hipDeviceSynchronize()
+--- a/src/hip/device.jl
++++ b/src/hip/device.jl
+@@ -17,7 +17,7 @@
+     hipDeviceGet(device_ref, device_id - 1)
+ 
+     props = properties(device_id - 1)
+-    gcn_arch = unsafe_string(pointer([props.gcnArchName...]))
++    gcn_arch = String(UInt8[props.gcnArchName[i] for i in 1:findfirst(==(0x00), props.gcnArchName)-1])
+ 
+     wavefrontsize = props.warpSize
+     max_workgroup_dims = Int.(props.maxThreadsDim)
+--- a/src/hip/error.jl
++++ b/src/hip/error.jl
+@@ -1,6 +1,6 @@
+ struct HIPError <: Exception
+     code::hipError_t
+-    msg::AbstractString
++    msg::(AMDGPU.GPUCompiler.RUNTIME_CODEGEN ? AbstractString : String)
+ end
+ Base.show(io::IO, err::HIPError) = print(io, "HIPError(code $(err.code), $(err.msg))")
+ 
+--- a/src/hip/stream.jl
++++ b/src/hip/stream.jl
+@@ -115,7 +115,7 @@
+ # some API calls, like querying a stream, are prohibited while another stream is being
+ # captured in global mode, even when they don't interfere with the capture. `f` must not
+ # yield, because the capture mode is a property of the thread.
+-function relaxed_capture_mode(f)
++function relaxed_capture_mode(f::F) where {F}
+     mode = Ref(hipStreamCaptureModeRelaxed)
+     hipThreadExchangeStreamCaptureMode(mode)
+     try
+@@ -125,7 +125,16 @@
+     end
+ end
+ 
+-query(s::HIPStream) = relaxed_capture_mode(() -> unchecked_hipStreamQuery(s))
++function query(s::HIPStream)
++    if AMDGPU.GPUCompiler.RUNTIME_CODEGEN
++        return relaxed_capture_mode(() -> unchecked_hipStreamQuery(s))
++    end
++    # Like worker_synchronize: querying a pooled stream must not re-enter task-state
++    # creation through prepare_state. The pool has already selected its device.
++    return relaxed_capture_mode() do
++        @gcsafe_ccall(libamdhip64.hipStreamQuery(s::hipStream_t)::hipError_t)
++    end
++end
+ 
+ # only bumped while holding `STREAM_POOL_LOCK`, but read without it
+ generation(s::HIPStream) = Base.@atomic :acquire s.generation
+@@ -185,7 +194,7 @@
+     elseif use_nonblocking_synchronize && !blocking
+         # wait on a worker thread, so that other tasks (e.g. hostcalls) can run on this one
+         dev = AMDGPU.device()
+-        res = cooperative_wait(s -> worker_synchronize(s, dev), stream; isdone, spin)
++        res = cooperative_wait(s -> worker_synchronize(s, dev), stream; isdone, spin, static=Val(!AMDGPU.GPUCompiler.RUNTIME_CODEGEN))
+         if res === nothing
+             # polling found the stream done. synchronize anyway, which reports errors and
+             # lets HIP release resources.
+--- a/src/memory.jl
++++ b/src/memory.jl
+@@ -75,6 +75,7 @@
+ 
+ const HARD_MEMORY_LIMIT = Ref{Union{Nothing, UInt64}}(nothing)
+ function hard_memory_limit()
++    GPUCompiler.RUNTIME_CODEGEN || return sealed_memory_limits()[1]
+     hard_limit = HARD_MEMORY_LIMIT[]
+     hard_limit ≢ nothing && return hard_limit
+ 
+@@ -87,6 +88,7 @@
+ 
+ const SOFT_MEMORY_LIMIT = Ref{Union{Nothing, UInt64}}(nothing)
+ function soft_memory_limit()
++    GPUCompiler.RUNTIME_CODEGEN || return sealed_memory_limits()[2]
+     soft_limit = SOFT_MEMORY_LIMIT[]
+     soft_limit ≢ nothing && return soft_limit
+ 
+@@ -117,8 +119,10 @@
+     @set_preferences!("memory_pool_handle_type" => type)
+ end
+ 
+-memory_pool_handle_type()::String = @load_preference(
+-    "memory_pool_handle_type", Sys.iswindows() ? "none" : "posix_fd")
++const SEALED_POOL_HANDLE_TYPE = @load_preference(
++    "memory_pool_handle_type", Sys.iswindows() ? "none" : "posix_fd")::String
++memory_pool_handle_type()::String = GPUCompiler.RUNTIME_CODEGEN ? @load_preference(
++    "memory_pool_handle_type", Sys.iswindows() ? "none" : "posix_fd") : SEALED_POOL_HANDLE_TYPE
+ 
+ """
+     memory_pool_exportable(dev::HIPDevice = AMDGPU.device())::Bool
+@@ -279,7 +283,7 @@
+ 
+ ## pool activity tracking
+ 
+-const POOL_STATUS = AMDGPU.LockedObject(Dict{Int, Ref{Bool}}())
++const POOL_STATUS = AMDGPU.LockedObject(Dict{Int, Base.RefValue{Bool}}())
+ 
+ function pool_mark(dev::HIPDevice)
+     ps = POOL_STATUS.payload
+@@ -315,6 +319,18 @@
+ (e.g., workspace buffers, FFT plans, etc.) when GPU memory is scarce.
+ """
+ const reclaim_hooks = Any[]
++aot_reclaim_hooks() = ()
++function foreach_reclaim_hook()
++    if GPUCompiler.RUNTIME_CODEGEN
++        for hook in reclaim_hooks
++            hook()
++        end
++    else
++        isempty(reclaim_hooks) || throw(ArgumentError("Enroll sealed reclaim hooks with aot_reclaim_hooks"))
++        foreach(f -> f(), aot_reclaim_hooks())
++    end
++    return
++end
+ 
+ 
+ ## pool cleanup
+@@ -368,9 +384,7 @@
+ """
+ function reclaim(sz::Int=typemax(Int))
+     dev = AMDGPU.device()
+-    for hook in reclaim_hooks
+-        hook()
+-    end
++    foreach_reclaim_hook()
+     HIP.device_synchronize()
+     pool = Mem.pool_create(dev)
+     before = HIP.reserved_memory(pool)
+@@ -560,7 +574,11 @@
+     pool_mark!(AMDGPU.device(), true)
+ 
+     if isinteractive() && !isassigned(_pool_cleanup_task)
+-        _pool_cleanup_task[] = errormonitor(Threads.@spawn pool_cleanup())
++        _pool_cleanup_task[] = if GPUCompiler.RUNTIME_CODEGEN
++            errormonitor(Threads.@spawn pool_cleanup())
++        else
++            Threads.@spawn monitored_pool_cleanup()
++        end
+     end
+ 
+     return managed
+@@ -578,10 +596,14 @@
+         Base.@atomic alloc_stats.free_bytes += sz
+         Base.@atomic alloc_stats.total_time += time
+     catch ex
+-        Base.showerror_nostdio(ex,
+-            "WARNING: Error while freeing $(Base.format_bytes(sz)) of GPU memory")
+-        Base.show_backtrace(Core.stdout, catch_backtrace())
+-        Core.println()
++        if GPUCompiler.RUNTIME_CODEGEN
++            Base.showerror_nostdio(ex,
++                "WARNING: Error while freeing $(Base.format_bytes(sz)) of GPU memory")
++            Base.show_backtrace(Core.stdout, catch_backtrace())
++            Core.println()
++        else
++            Base.showerror_nostdio((ex, catch_backtrace()), "GPU memory release failed")
++        end
+     end
+     return
+ end
+@@ -602,3 +624,10 @@
+         return managed.stream
+     end
+ end
++
++# Preferences are build-time policy; parsed limits are process-local lazy state.
++const SEALED_HARD_MEMORY_LIMIT = @load_preference("hard_memory_limit", "none")::String
++const SEALED_SOFT_MEMORY_LIMIT = @load_preference("soft_memory_limit", "none")::String
++init_sealed_memory_limits() = (parse_memory_limit(SEALED_HARD_MEMORY_LIMIT),
++                              parse_memory_limit(SEALED_SOFT_MEMORY_LIMIT))
++const sealed_memory_limits = Base.OncePerProcess{Tuple{UInt64,UInt64}}(init_sealed_memory_limits)
+--- a/src/runtime/hip-execution.jl
++++ b/src/runtime/hip-execution.jl
+@@ -74,7 +74,7 @@
+     end
+ end
+ 
+-@inline @generated function convert_arguments(f::Function, ::Type{tt}, args::Tuple) where tt
++@inline @generated function convert_arguments(f::F, ::Type{tt}, args::Tuple) where {F,tt}
+     types = tt.parameters
+     n = fieldcount(args)
+ 
+--- a/src/runtime/memory/utils.jl
++++ b/src/runtime/memory/utils.jl
+@@ -1,4 +1,4 @@
+-function alloc_or_retry!(f, isfailed; stream::HIP.HIPStream)
++function alloc_or_retry!(f::F, isfailed::P; stream::HIP.HIPStream) where {F,P}
+     res = f()
+     isfailed(res) || return res
+ 
+@@ -17,9 +17,7 @@
+         elseif phase == 5
+             HIP.trim(HIP.memory_pool(stream.device))
+         elseif phase == 6
+-            for hook in AMDGPU.reclaim_hooks
+-                hook()
+-            end
++            AMDGPU.foreach_reclaim_hook()
+         else
+             break
+         end
+--- /dev/null
++++ b/src/sealed.jl
+@@ -0,0 +1,24 @@
++const SEALED_SYSTEM_SCOPE_FENCES = @load_preference("system_scope_fences", false)
++function sealed_init!()
++    # This prototype supports gfx1200 only (checked before loading any hsaco).
++    # That target needs no gfx1036 fence workaround. An explicit request is honored.
++    if SEALED_SYSTEM_SCOPE_FENCES === true
++        ENV["AMD_OPT_FLUSH"] = "0"
++    end
++    atexit(sealed_shutdown!)
++    return
++end
++function sealed_shutdown!()
++    Runtime.RT_EXITING[] = true
++    return
++end
++
++# Report background failures without the open-ended REPL error renderer.
++function monitored_pool_cleanup()
++    try
++        pool_cleanup()
++    catch err
++        Base.showerror_nostdio((err, catch_backtrace()), "GPU pool cleanup failed")
++        rethrow()
++    end
++end
+--- a/src/tls.jl
++++ b/src/tls.jl
+@@ -23,8 +23,9 @@
+ task_local_state()::Union{Nothing, TaskLocalState} =
+     get(task_local_storage(), :AMDGPU, nothing)
+ 
+-task_local_state!(args...)::TaskLocalState =
+-    get!(() -> TaskLocalState(args...), task_local_storage(), :AMDGPU)
++function task_local_state!(args::Vararg{Any,N}) where {N}
++    get!(() -> TaskLocalState(args...), task_local_storage(), :AMDGPU)::TaskLocalState
++end
+ 
+ Base.copy(state::TaskLocalState) = TaskLocalState(
+     state.device, state.context, copy(state.streams))
+@@ -70,7 +71,7 @@
+     return dev
+ end
+ 
+-device!(f::Function, dev::HIPDevice) = context!(f, HIPContext(dev))
++device!(f::F, dev::HIPDevice) where {F} = context!(f, HIPContext(dev))
+ 
+ """
+     default_device()::HIPDevice
+@@ -136,7 +137,7 @@
+ 
+ Return value of the function `f`.
+ """
+-function stream!(f::Function, s::HIPStream)
++function stream!(f::F, s::HIPStream) where {F}
+     state = task_local_state!()
+     idx = device_id(state.device)
+ 
+@@ -164,7 +165,7 @@
+     return old_ctx
+ end
+ 
+-function context!(f::Function, ctx::HIPContext)
++function context!(f::F, ctx::HIPContext) where {F}
+     # GC runs finalizers on whichever task it interrupts, so switch only the
+     # thread there and leave that task's state alone. `prepare_state` skips
+     # finalizers, so the switch holds for the calls inside `f`.
+--- a/src/utils.jl
++++ b/src/utils.jl
+@@ -331,7 +331,7 @@
+ function check end
+ 
+ # Used by `GPUToolbox.@checked`.
+-@inline function check(f::Base.Callable)
++@inline function check(f::F) where {F<:Base.Callable}
+     err = f()
+     check(err)
+     return err

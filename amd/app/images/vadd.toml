@@ -1,0 +1,9 @@
+options = "NamedTuple()"
+julia = "1.13.4"
+hostcalls = 0
+exception_sites = 0
+llvm = "23.1.6"
+signature = "Tuple{AMDGPU.Device.ROCDeviceVector{Float32, 1}, AMDGPU.Device.ROCDeviceVector{Float32, 1}, AMDGPU.Device.ROCDeviceVector{Float32, 1}, Int64}"
+arch = "gfx1200"
+entry = "_Z5vadd_14ROCDeviceArrayI7Float32Li1ELi1EES1_S1_5Int64"
+relocations = 0

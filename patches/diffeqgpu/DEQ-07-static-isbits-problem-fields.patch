@@ -1,0 +1,12 @@
+Rationale: Prove statically bitstype problem fields shareable before the existing value-based safety-copy check.
+
+--- a/src/solve.jl
++++ b/src/solve.jl
+@@ -193,6 +193,7 @@
+ end
+ 
+ @inline function _ensemble_problem_fields_isbits(prob)
++    all(isbitstype, fieldtypes(typeof(prob))) && return true
+     @inbounds for i in 1:nfields(prob)
+         isbits(getfield(prob, i)) || return false
+     end

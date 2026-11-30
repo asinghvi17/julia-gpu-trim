@@ -1,0 +1,7 @@
+GPUCompiler: pristine registry tree verified after reversing CUT/DEQ
+GPUArrays: pristine registry tree verified after reversing CUT/DEQ
+GPUToolbox: pristine registry tree verified after reversing CUT/DEQ
+CUDACore: pristine registry tree verified after reversing CUT/DEQ
+CUDA_Driver_jll: pristine registry tree verified after reversing CUT/DEQ
+KernelAbstractions: pristine registry tree verified after reversing CUT/DEQ
+DiffEqGPU: pristine registry tree verified after reversing CUT/DEQ

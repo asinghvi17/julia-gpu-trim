@@ -1,0 +1,4 @@
+typeof(DiffEqGPU.gpu_ode_asolve_kernel): phase 1 TT === recaptured TT === enrolled TT; options match
+typeof(DiffEqGPU.gpu_ode_solve_kernel): phase 1 TT === recaptured TT === enrolled TT; options match
+typeof(DiffEqGPU.gpu__fill_time_kernel!): phase 1 TT === recaptured TT === enrolled TT; options match
+All three signatures match without initializing CUDA

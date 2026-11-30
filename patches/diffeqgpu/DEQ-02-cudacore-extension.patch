@@ -1,0 +1,49 @@
+Rationale: Support CUDA kernel backends through CUDACore without initializing unrelated vendor-library caches.
+
+--- a/Project.toml
++++ b/Project.toml
+@@ -33,6 +33,7 @@
+ ZygoteRules = "700de1a5-db45-46bc-99cf-38207098b444"
+ 
+ [weakdeps]
++CUDACore = "bd0ed864-bdfe-4181-a5ed-ce625a5fdea2"
+ Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
+ AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
+ CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+@@ -43,6 +44,7 @@
+ oneAPI = "8f75cd03-7ff8-4ecb-9b8f-daf728133b1b"
+ 
+ [extensions]
++CUDACoreExt = "CUDACore"
+ EnzymeExt = "Enzyme"
+ AMDGPUExt = ["AMDGPU"]
+ CUDAExt = ["CUDA"]
+@@ -53,6 +55,7 @@
+ oneAPIExt = ["oneAPI"]
+ 
+ [compat]
++CUDACore = "6"
+ AMDGPU = "2"
+ Adapt = "4"
+ CUDA = "6"
+--- a/ext/CUDAExt.jl
++++ b/ext/CUDAExt.jl
+@@ -5,8 +5,6 @@
+ function DiffEqGPU.EnsembleGPUArray(cpu_offload::Float64)
+     return DiffEqGPU.EnsembleGPUArray(CUDABackend(), cpu_offload)
+ end
+-DiffEqGPU.maxthreads(::CUDABackend) = 256
+-DiffEqGPU.maybe_prefer_blocks(::CUDABackend) = CUDABackend(; prefer_blocks = true)
+ 
+ function DiffEqGPU.lufact!(::CUDABackend, W)
+     CUDA.CUBLAS.getrf_strided_batched!(W, false)
+--- /dev/null
++++ b/ext/CUDACoreExt.jl
+@@ -0,0 +1,7 @@
++module CUDACoreExt
++using CUDACore: CUDABackend
++import DiffEqGPU
++
++DiffEqGPU.maxthreads(::CUDABackend) = 256
++DiffEqGPU.maybe_prefer_blocks(::CUDABackend) = CUDABackend(; prefer_blocks = true)
++end

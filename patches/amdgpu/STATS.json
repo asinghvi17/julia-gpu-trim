@@ -1,0 +1,116 @@
+{
+  "before_minimization": {
+    "AMD-01-GPUCompiler-codegen-policy.patch": {
+      "insertions": 14,
+      "deletions": 5
+    },
+    "AMD-02-GPUArrays-typed-finalizer.patch": {
+      "insertions": 12,
+      "deletions": 9
+    },
+    "AMD-03-GPUToolbox-memo-static-wait.patch": {
+      "insertions": 33,
+      "deletions": 17
+    },
+    "AMD-04-AMDGPU-sealed-runtime.patch": {
+      "insertions": 283,
+      "deletions": 44
+    },
+    "AMD-05-AMDGPU-HIP-provider-policy.patch": {
+      "insertions": 5,
+      "deletions": 0
+    },
+    "AMD-06-KernelAbstractions-finite-launch.patch": {
+      "insertions": 17,
+      "deletions": 0
+    }
+  },
+  "after_minimization": {
+    "AMD-01-GPUCompiler-codegen-policy.patch": {
+      "insertions": 14,
+      "deletions": 5
+    },
+    "AMD-02-GPUArrays-typed-finalizer.patch": {
+      "insertions": 12,
+      "deletions": 9
+    },
+    "AMD-03-GPUToolbox-memo-static-wait.patch": {
+      "insertions": 33,
+      "deletions": 17
+    },
+    "AMD-04-AMDGPU-sealed-runtime.patch": {
+      "insertions": 191,
+      "deletions": 35
+    },
+    "AMD-05-AMDGPU-HIP-provider-policy.patch": {
+      "insertions": 5,
+      "deletions": 0
+    },
+    "AMD-06-KernelAbstractions-finite-launch.patch": {
+      "insertions": 17,
+      "deletions": 0
+    }
+  },
+  "packages": {
+    "GPUCompiler": {
+      "before": {
+        "insertions": 14,
+        "deletions": 5
+      },
+      "after": {
+        "insertions": 14,
+        "deletions": 5
+      }
+    },
+    "GPUArrays": {
+      "before": {
+        "insertions": 12,
+        "deletions": 9
+      },
+      "after": {
+        "insertions": 12,
+        "deletions": 9
+      }
+    },
+    "GPUToolbox": {
+      "before": {
+        "insertions": 33,
+        "deletions": 17
+      },
+      "after": {
+        "insertions": 33,
+        "deletions": 17
+      }
+    },
+    "AMDGPU": {
+      "before": {
+        "insertions": 288,
+        "deletions": 44
+      },
+      "after": {
+        "insertions": 196,
+        "deletions": 35
+      }
+    },
+    "KernelAbstractions": {
+      "before": {
+        "insertions": 17,
+        "deletions": 0
+      },
+      "after": {
+        "insertions": 17,
+        "deletions": 0
+      }
+    }
+  },
+  "totals": {
+    "before": {
+      "insertions": 364,
+      "deletions": 75
+    },
+    "after": {
+      "insertions": 272,
+      "deletions": 66
+    }
+  }
+}

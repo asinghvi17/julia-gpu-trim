@@ -1,0 +1,242 @@
+Rationale: Use only the driver API in sealed mode; leave toolkit loading and compatibility checks in JIT mode.
+
+diff --git a/lib/cudadrv/state.jl b/lib/cudadrv/state.jl
+index 48b1fca..2c2d48e 100644
+--- a/lib/cudadrv/state.jl
++++ b/lib/cudadrv/state.jl
+@@ -234,7 +234,7 @@ function create_context(dev::CuDevice, devidx::Int)
+         @error("""Your $(name(dev)) GPU (compute capability $(capability(dev).major).$(capability(dev).minor)) is not supported by CUDA.jl.
+                   Please use a device with at least capability 5.0, or downgrade CUDA.jl (see the README for compatibility details).""",
+                maxlog=1, _id=devidx)
+-    elseif runtime_version() >= v"13" && capability(dev) < v"7.5"
++    elseif GPUCompiler.RUNTIME_CODEGEN && runtime_version() >= v"13" && capability(dev) < v"7.5"
+         @error("""Your $(name(dev)) GPU (compute capability $(capability(dev).major).$(capability(dev).minor)) is not supported by CUDA toolkit 13+.
+                   Please use a device with at least capability 7.5, or use an older CUDA toolkit (see `CUDA.set_runtime_version!`).""",
+                maxlog=1, _id=devidx)
+diff --git a/lib/cudadrv/version.jl b/lib/cudadrv/version.jl
+index ba97cfa..4fed011 100644
+--- a/lib/cudadrv/version.jl
++++ b/lib/cudadrv/version.jl
+@@ -27,7 +27,8 @@ end
+ """
+     runtime_version()
+ 
+-Returns the CUDA Runtime version.
++Returns the CUDA Runtime version. Throws when `runtime_codegen=false`, since a sealed
++launcher loads no CUDA Runtime library; use `driver_version()` for the driver API version.
+ 
+ On Linux, this calls `cudaRuntimeGetVersion`, which returns a compile-time constant baked
+ into the loaded `libcudart`. On Windows we instead read the cudart DLL's PE file version
+@@ -35,6 +36,7 @@ directly, because NVIDIA's `cudaRuntimeGetVersion` there delegates to a driver-b
+ "hybrid" runtime and reports the driver's version rather than the loaded toolkit's.
+ """
+ function runtime_version()
++    GPUCompiler.RUNTIME_CODEGEN || error("No CUDA runtime is loaded with runtime_codegen=false; use driver_version() for the driver API version")
+     version = _runtime_version()
+     version isa VersionNumber ? version : throw(version)
+ end
+@@ -108,12 +110,14 @@ function set_runtime_version!(version::Union{Nothing,VersionNumber}=nothing;
+                               local_toolkit::Union{Nothing,Bool}=nothing)
+     # store stringified properties
+     let version = isnothing(version) ? nothing : "$(version.major).$(version.minor)"
+-        for jll in (CUDA_Runtime_jll, CUDA_Compiler_jll)
++        for jll in (Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"),
++                    Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"))
+             Preferences.set_preferences!(jll, "version" => version; force=true)
+         end
+     end
+     let local_toolkit = isnothing(local_toolkit) ? nothing : string(local_toolkit)
+-        for jll in (CUDA_Runtime_jll, CUDA_Compiler_jll)
++        for jll in (Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"),
++                    Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"))
+             Preferences.set_preferences!(jll, "local" => local_toolkit; force=true)
+         end
+     end
+@@ -141,7 +145,8 @@ preference. To force use of the default behavior for the local project, use
+ [`CUDACore.set_runtime_version!`](@ref) with no arguments.
+ """
+ function reset_runtime_version!()
+-    for jll in (CUDA_Runtime_jll, CUDA_Compiler_jll)
++    for jll in (Base.UUID("76a88914-d11a-5bdc-97e0-2f5a05c973a2"),
++                    Base.UUID("d1e2174e-dfdc-576e-b43e-73b79eb1aca8"))
+         Preferences.delete_preferences!(jll, "version"; force=true)
+         Preferences.delete_preferences!(jll, "local"; force=true)
+     end
+@@ -155,9 +160,11 @@ Returns the CUDA toolkit version that is used to provide the CUDA compiler (`ptx
+ other tools. The compiler is selected independently from the CUDA runtime, although
+ [`set_runtime_version!`](@ref) configures both to use the same version by default.
+ 
+-Derived by parsing `ptxas --version`.
++Derived by parsing `ptxas --version`. Throws when `runtime_codegen=false`, since a sealed
++launcher loads no CUDA compiler.
+ """
+ function compiler_version()
++    GPUCompiler.RUNTIME_CODEGEN || error("No CUDA compiler is loaded with runtime_codegen=false")
+     version = _compiler_version()
+     version isa VersionNumber ? version : throw(version)
+ end
+diff --git a/src/CUDACore.jl b/src/CUDACore.jl
+index 7db846c..30f1106 100644
+--- a/src/CUDACore.jl
++++ b/src/CUDACore.jl
+@@ -35,28 +35,32 @@ using UnsafeAtomics: UnsafeAtomics
+ 
+ using CUDA_Driver_jll
+ 
+-import CUDA_Runtime_jll
+-const local_toolkit = CUDA_Runtime_jll.host_platform["cuda_local"] == "true"
+-if local_toolkit
+-    using CUDA_Runtime_Discovery
+-    const CUDA_Runtime = CUDA_Runtime_Discovery
+-else
+-    using CUDA_Runtime_jll
+-    const CUDA_Runtime = CUDA_Runtime_jll
+-end
+-
+ import Preferences
+-import CUDA_Compiler_jll
+-const local_compiler = CUDA_Compiler_jll.host_platform["cuda_local"] == "true"
+-
+-if local_compiler
+-    using CUDA_Runtime_Discovery
+-    const CUDA_Compiler = CUDA_Runtime_Discovery
+-else
+-    const CUDA_Compiler = CUDA_Compiler_jll
+-end
+ 
+-import NVPTX_LLVM_Backend_jll
++# Sealed kernels use the driver API; the toolkit is only needed for code generation.
++if GPUCompiler.RUNTIME_CODEGEN
++    import CUDA_Runtime_jll
++    const local_toolkit = CUDA_Runtime_jll.host_platform["cuda_local"] == "true"
++    if local_toolkit
++        using CUDA_Runtime_Discovery
++        const CUDA_Runtime = CUDA_Runtime_Discovery
++    else
++        using CUDA_Runtime_jll
++        const CUDA_Runtime = CUDA_Runtime_jll
++    end
++
++    import CUDA_Compiler_jll
++    const local_compiler = CUDA_Compiler_jll.host_platform["cuda_local"] == "true"
++
++    if local_compiler
++        using CUDA_Runtime_Discovery
++        const CUDA_Compiler = CUDA_Runtime_Discovery
++    else
++        const CUDA_Compiler = CUDA_Compiler_jll
++    end
++
++    import NVPTX_LLVM_Backend_jll
++end
+ 
+ using Libdl
+ 
+@@ -135,6 +139,8 @@ export CUDABackend
+ 
+ include("resources/sealed.jl")
+ 
+-include("precompile.jl")
++if GPUCompiler.RUNTIME_CODEGEN
++    include("precompile.jl")
++end
+ 
+ end
+diff --git a/src/compatibility.jl b/src/compatibility.jl
+index 5decace..a01077a 100644
+--- a/src/compatibility.jl
++++ b/src/compatibility.jl
+@@ -346,12 +346,13 @@ end
+ # the LLVM version of the external NVPTX back-end used for machine-code generation,
+ # as opposed to `LLVM.version()`, which identifies the in-process LLVM that only
+ # handles the middle end (the JLL is versioned after the LLVM release it provides).
+-const nvptx_llvm_version = pkgversion(NVPTX_LLVM_Backend_jll)
++const nvptx_llvm_version = GPUCompiler.RUNTIME_CODEGEN ? pkgversion(NVPTX_LLVM_Backend_jll) : nothing
+ 
+ # by default, return the capabilities of the external back-end, which is typically much
+ # newer than the in-process LLVM (which only drives the middle end, and is not
+ # configured for any particular device).
+ function llvm_compat(version=nvptx_llvm_version)
++    version === nothing && error("No NVPTX compiler is loaded with runtime_codegen=false")
+     # `.sm` is `Set{SMVersion}` (with variants); `.ptx` is `Set{VersionNumber}`.
+     # `ptxas_compat()` returns `.cap` as `Set{VersionNumber}` because ptxas-level
+     # support is per-CC -- the names track the value type.
+diff --git a/src/initialization.jl b/src/initialization.jl
+index 76ba5e9..3fd9a0b 100644
+--- a/src/initialization.jl
++++ b/src/initialization.jl
+@@ -88,7 +88,7 @@ function __init__()
+     end
+ 
+     # check that we have a runtime
+-    if !CUDA_Runtime.is_available()
++    if GPUCompiler.RUNTIME_CODEGEN && !CUDA_Runtime.is_available()
+         # try to find out why
+         reason = if CUDA_Runtime != CUDA_Runtime_jll
+             """You requested use of a local CUDA toolkit, but not all
+@@ -157,26 +157,28 @@ function __init__()
+         enable_logging(true)
+     end
+ 
+-    # ensure the loaded runtime is supported. done after cuInit so that runtime_version()
+-    # (on Linux, a ccall into libcudart) doesn't have to deal with ERROR_NO_DEVICE.
+-    runtime = runtime_version()
+-    if runtime < v"10.2"
+-        @error "This version of CUDA.jl only supports CUDA 10.2 or higher (your toolkit provides CUDA $runtime)"
+-        _initialization_error[] = "CUDA runtime too old"
+-        return
+-    end
++    if GPUCompiler.RUNTIME_CODEGEN
++        # ensure the loaded runtime is supported. done after cuInit so that runtime_version()
++        # (on Linux, a ccall into libcudart) doesn't have to deal with ERROR_NO_DEVICE.
++        runtime = runtime_version()
++        if runtime < v"10.2"
++            @error "This version of CUDA.jl only supports CUDA 10.2 or higher (your toolkit provides CUDA $runtime)"
++            _initialization_error[] = "CUDA runtime too old"
++            return
++        end
+ 
+-    # Minor-version compatibility starts with CUDA 11. An environment change can
+-    # switch the loaded driver without invalidating the toolkit JLLs' cached selection.
+-    if (driver >= v"11" && runtime.major > driver.major) ||
+-       (driver < v"11" && Base.thisminor(runtime) > Base.thisminor(driver))
+-        reason = """The selected CUDA runtime $runtime is incompatible with the loaded driver for CUDA $driver.
+-                    Configure a compatible toolkit with `CUDA.set_runtime_version!` and restart Julia.
+-                    Changing `JULIA_CUDA_USE_COMPAT` does not invalidate a previously selected toolkit;
+-                    use the `CUDA_Driver_jll` `compat` preference or explicitly select a toolkit."""
+-        @error reason
+-        _initialization_error[] = reason
+-        return
++        # Minor-version compatibility starts with CUDA 11. An environment change can
++        # switch the loaded driver without invalidating the toolkit JLLs' cached selection.
++        if (driver >= v"11" && runtime.major > driver.major) ||
++           (driver < v"11" && Base.thisminor(runtime) > Base.thisminor(driver))
++            reason = """The selected CUDA runtime $runtime is incompatible with the loaded driver for CUDA $driver.
++                        Configure a compatible toolkit with `CUDA.set_runtime_version!` and restart Julia.
++                        Changing `JULIA_CUDA_USE_COMPAT` does not invalidate a previously selected toolkit;
++                        use the `CUDA_Driver_jll` `compat` preference or explicitly select a toolkit."""
++            @error reason
++            _initialization_error[] = reason
++            return
++        end
+     end
+ 
+     # warn if we're not using an official build of Julia
+@@ -187,7 +189,7 @@ function __init__()
+     end
+ 
+     # warn about old, deprecated environment variables
+-    if haskey(ENV, "JULIA_CUDA_USE_BINARYBUILDER") && !local_toolkit
++    if haskey(ENV, "JULIA_CUDA_USE_BINARYBUILDER") && GPUCompiler.RUNTIME_CODEGEN && !local_toolkit
+         @error """JULIA_CUDA_USE_BINARYBUILDER is deprecated. Call `CUDA.jl.set_runtime_version!` to use a local toolkit."""
+         # we do not warn about this when we're already using the new preference,
+         # because during the transition clusters will be deploying both mechanisms.
+@@ -196,7 +198,7 @@ function __init__()
+         @error """JULIA_CUDA_VERSION is deprecated. Call `CUDA.jl.set_runtime_version!` to use a different version."""
+     end
+ 
+-    if !local_toolkit
++    if GPUCompiler.RUNTIME_CODEGEN && !local_toolkit
+         # scan for CUDA libraries that may have been loaded from system paths
+         # note that this must cover more that the libraries provided by the
+         # runtime JLL, in order to detect possible conditional dependencies.

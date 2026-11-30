@@ -1,0 +1,20 @@
+Rationale: Select no compatibility-driver artifact or wrapper when the existing compat preference explicitly selects the system driver.
+
+diff --git a/.pkg/platform_augmentation.jl b/.pkg/platform_augmentation.jl
+index b540f31..1e18387 100644
+--- a/.pkg/platform_augmentation.jl
++++ b/.pkg/platform_augmentation.jl
+@@ -58,6 +58,13 @@ function _tegra_artifact_generation()
+ end
+ 
+ function augment_platform!(platform::Platform)
++    # No artifact or product initializer is needed when the system driver is selected.
++    # The module still defines libcuda and records the compile-time compat preference.
++    prefs = Base.get_preferences(Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc"))
++    if get(prefs, "compat", nothing) in (false, "false")
++        platform["tegra"] = "system"
++        return platform
++    end
+     haskey(platform, "tegra") && return platform
+     platform["tegra"] = _tegra_artifact_generation()
+     return platform

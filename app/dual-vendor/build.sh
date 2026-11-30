@@ -3,6 +3,11 @@
 set -uo pipefail
 APP=$(cd -- "$(dirname -- "$0")" && pwd)
 PROJECT=${PROJECT:?set PROJECT to the reconstructed sealed environment}
+# An explicit executable supports hosts without the juliaup PATH launcher.
+JULIA_CMD=(julia +1.13)
+if [[ -n ${JULIA:-} ]]; then
+    JULIA_CMD=("$JULIA")
+fi
 BUILD_ROOT=${BUILD_ROOT:-${TMPDIR:-/tmp}/dual-build}
 LOG_ROOT=${LOG_ROOT:-${TMPDIR:-/tmp}/dual-logs}
 export JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_NUM_THREADS=1 JULIA_PKG_PRECOMPILE_AUTO=0
@@ -19,7 +24,7 @@ while [[ $(awk '/MemAvailable:/ {print $2}' /proc/meminfo) -lt 6291456 ]]; do
     sleep 30
 done
 cd "$BUILD_ROOT"
-timeout 40m julia +1.13 --startup-file=no --project="$PROJECT" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
+timeout 40m "${JULIA_CMD[@]}" --startup-file=no --project="$PROJECT" -e 'using JuliaC; JuliaC.main(ARGS)' -- \
     --output-exe dual-gpu --experimental --trim=safe --project "$PROJECT" "$APP/dual.jl" \
     > "$LOG_ROOT/build.log" 2>&1
 code=$?

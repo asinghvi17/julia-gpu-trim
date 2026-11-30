@@ -513,3 +513,100 @@ bea149bfaa6fa369fd11e01941a31918e7eb4a07dc5a7d2f27f6a931f1bd2062
 `readelf -d` confirmed the same four `NEEDED` libraries as above, with Julia
 1.13.3 RUNPATHs; `ldd` found no missing libraries. No binary, bundle or
 `outputs/` was added to git.
+
+## Homebox AMD revalidation after review fixes
+
+Validated on 2026-11-30 from verified source HEAD
+`bd508b76885b1eafb676f0557518b1a30409a0a1`, on **AMD Radeon RX 9060 XT
+(gfx1200)** with **Julia 1.13.4**, using the shared default depot. The required
+homebox commands above were followed sequentially with a fresh
+`$TMPDIR/dual-review-source`; capture was skipped and all 12 committed images
+were unchanged. All nine patches applied cleanly. The specified dependency
+pins resolved, including AcceleratedKernels 0.5.14, Preferences 1.6.1 and
+KernelInterface 0.4.7. Querying both AK extension UUIDs through Preferences
+confirmed `precompile_workload=false` for `AMDGPUExt` and `CUDACoreExt`.
+
+### PATH-independent build invocation
+
+`julia` was absent from PATH. Inspection found that the shipped `build.sh`
+hardcoded `julia +1.13`, preventing the documented fallback executable from
+being used through the script. The only code change adds an optional `JULIA`
+executable override; the default remains `julia +1.13`. Both builds used the
+script itself, without a launcher wrapper or direct JuliaC substitution:
+
+```sh
+env JULIA=/home/factory/.julia/juliaup/julia-1.13.4+0.x64.linux.gnu/bin/julia PROJECT="$TMPDIR/dual-review-source/environment" bash app/dual-vendor/build.sh
+env JULIA=/home/factory/.julia/juliaup/julia-1.13.4+0.x64.linux.gnu/bin/julia PROJECT="$TMPDIR/dual-review-source/environment" DUAL_BUILD_MASK_GPUS=0 BUILD_ROOT="$TMPDIR/dual-build-no-mask" LOG_ROOT="$TMPDIR/dual-logs-no-mask" bash app/dual-vendor/build.sh
+```
+
+Both commands used the real artifact HIP provider directory prepended to
+`LD_LIBRARY_PATH`, as prescribed above. All ordinary Julia commands likewise
+used the supplied fallback executable without the juliaup `+1.13` argument.
+`JULIA_DEPOT_PATH` was never set. Available memory at preflight was
+**22,307,004 KiB**, and the script enforced its 6 GiB gate for each build.
+Only one precompile/build ran at a time.
+
+### Build and native results
+
+Both non-bundled `--experimental --trim=safe` builds exited **0** with
+**0 trim errors / 0 trim warnings**. Neither log contained workload/cache-miss,
+native-handle, SharedSignalPool, warning or error diagnostics. The default
+build performed serial package precompilation; the unmasked log contained only
+`Compiling...` and its success line. `DUAL_BUILD_MASK_GPUS=0` unset CUDA, HIP
+and ROCR masks with the real AMD GPU available. That executable passed real
+allocations and kernels, revalidating the stale-HIP-state fix without masks.
+
+The provider was **artifact ROCm_Runtime 10.2.1 / HIP 7.17.26434** (artifact
+`2ec94ccb07ce2142dcc1208201a53697f0bdd7df`), obtained through
+`ROCm_Runtime.libamdhip64`. The device query returned
+`HIPDevice(id=1, name=AMD Radeon RX 9060 XT, gcn_arch=gfx1200)` and
+`AMDGPU.HIP.runtime_version()` returned `7.17.26434`. The fake HIP provider was
+used only by the dedicated runtime architecture test, never for building.
+
+The committed `tests/run.py --vendor amd` with `--hip-provider` and
+`--hip-probe-dir` passed all **six cases on each executable**. Every process
+exited **0**, matched complete stdout exactly (including final newline), and
+had **empty stderr**:
+
+| Case | Both binaries |
+|---|---|
+| AMD visible, CUDA explicitly hidden | Real kernels, typed miss, errors and lifecycle PASS |
+| Simulated unsupported AMD architecture | Clean no compatible GPU |
+| Empty CUDA mask inherited by HIP | Clean no compatible GPU |
+| All three masks `-1` | Clean no compatible GPU |
+| Missing drivers via hide-drivers shim, masks `0` | Clean no compatible GPU |
+| Fake HIP `gfx1100` | Clean rejection; exact `loaded/init/count/properties` trace |
+
+An additional fresh-process check of **each** executable removed all three
+visibility masks and vendor rejection overrides, selected the real artifact
+provider, and asserted exit zero, exact AMD PASS stdout and empty stderr. This
+exercised the actual CUDA probe with visibility unset: it failed closed quietly
+and fell through to AMD. Successful AMD stdout was exactly:
+
+```text
+no compatible NVIDIA device (requires major 8, capability >= 8.6)
+backend: AMD gfx1200
+AMD: vadd, KA saxpy, broadcast, cache miss, lifecycle PASS
+```
+
+Every no-compatible-GPU case printed exactly the two lines in the current
+validation contract at the top of this report. No runtime/package fix was
+needed beyond the build executable override.
+
+The hidden-device cache test passed with
+`12 images registered; both typed cache misses PASS; no GPU contexts created`.
+The hidden-device ordinary-Julia lifecycle regression passed **553 assertions**
+(12 + 11 + 8 + 10 + 505 + 7), with `runtime_codegen=false`. Its intentional
+mock cleanup-failure diagnostic is separate from native executable stderr.
+
+| Build | Bytes | SHA-256 |
+|---|---:|---|
+| Default masks | 19,421,488 | `6109a2d84017e61244d69792b8da7e9db3d6465e4ee02b17bf15eda359be02ad` |
+| No masks | 19,427,688 | `75642f6674a8612711c6b7b73c9f3f7176e708b2072ff6075c159f42d76bc4c4` |
+
+No byte-for-byte reproducibility is claimed. `readelf -d` on the unmasked
+binary reports only `libjulia.so.1.13`, `libjulia-internal.so.1.13`, `libm.so.6`
+and `libc.so.6` as `NEEDED`, with Julia 1.13.4 runtime RUNPATHs. `ldd` resolved
+all dependencies with none missing. `bash -n app/dual-vendor/build.sh` passed.
+Retained scratch measured **49 MiB**, below 1 GiB. No binary, bundle, generated
+image or test artifact was committed.

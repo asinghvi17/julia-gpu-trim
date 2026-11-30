@@ -1,20 +1,40 @@
 Rationale: Select no compatibility-driver artifact or wrapper when the existing compat preference explicitly selects the system driver.
 
 diff --git a/.pkg/platform_augmentation.jl b/.pkg/platform_augmentation.jl
-index b540f31..1e18387 100644
+index b540f31..29001e5 100644
 --- a/.pkg/platform_augmentation.jl
 +++ b/.pkg/platform_augmentation.jl
-@@ -58,6 +58,13 @@ function _tegra_artifact_generation()
+@@ -57,7 +57,19 @@ function _tegra_artifact_generation()
+     end
  end
  
++# Shared with the module's CUT-05 policy, so artifact selection and loading agree.
++system_driver_only() = get(Base.get_preferences(
++    Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")), "compat", nothing) in (false, "false")
++
  function augment_platform!(platform::Platform)
 +    # No artifact or product initializer is needed when the system driver is selected.
 +    # The module still defines libcuda and records the compile-time compat preference.
-+    prefs = Base.get_preferences(Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc"))
-+    if get(prefs, "compat", nothing) in (false, "false")
++    # Every compatibility artifact/wrapper has a concrete tegra tag. The deliberately
++    # unmatched "system" tag selects no artifact and no generated wrapper on any host.
++    if system_driver_only()
 +        platform["tegra"] = "system"
 +        return platform
 +    end
      haskey(platform, "tegra") && return platform
      platform["tegra"] = _tegra_artifact_generation()
      return platform
+diff --git a/src/CUDA_Driver_jll.jl b/src/CUDA_Driver_jll.jl
+index b1f9cd1..204bed1 100644
+--- a/src/CUDA_Driver_jll.jl
++++ b/src/CUDA_Driver_jll.jl
+@@ -8,8 +8,7 @@ import JLLWrappers
+ # A sealed image may explicitly select the system driver (`compat = false`, also as the
+ # string "false" that the CUDA.jl preference API writes). The existing compile-time
+ # preference registration below invalidates this module and dependent JLLs on changes.
+-const SYSTEM_DRIVER_ONLY = get(Base.get_preferences(
+-    Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc")), "compat", nothing) in (false, "false")
++const SYSTEM_DRIVER_ONLY = system_driver_only()
+ 
+ JLLWrappers.@generate_main_file_header("CUDA_Driver")
+ JLLWrappers.@generate_main_file("CUDA_Driver", Base.UUID("4ee394cb-3365-5eb0-8335-949819d2adfc"))

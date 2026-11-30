@@ -1,8 +1,15 @@
 [
   {
     "program": "p2-aot",
-    "build": "exit=0 errors=0 warnings=0 seconds=11",
-    "free_bytes_before_build": 8793481216,
+    "build": "exit=0 errors=0 warnings=0 seconds=60",
+    "free_bytes_before_build": 16465391616,
+    "full_build_evidence": {
+      "precompile_invoked": true,
+      "fresh_nonincremental_compile": true,
+      "compilation_timed": true,
+      "object_size_reported": true,
+      "link_invoked": true
+    },
     "runs": [
       {
         "gpu": 0,
@@ -16,12 +23,24 @@
         "stdout": "",
         "stderr": ""
       }
-    ]
+    ],
+    "phase_seconds": {
+      "Precompilation": 51.736160954,
+      "Compilation": 7.03884469,
+      "Linking": 0.075196746
+    }
   },
   {
     "program": "p2-ka",
-    "build": "exit=0 errors=0 warnings=0 seconds=12",
-    "free_bytes_before_build": 8914214912,
+    "build": "exit=0 errors=0 warnings=0 seconds=11",
+    "free_bytes_before_build": 15254220800,
+    "full_build_evidence": {
+      "precompile_invoked": true,
+      "fresh_nonincremental_compile": true,
+      "compilation_timed": true,
+      "object_size_reported": true,
+      "link_invoked": true
+    },
     "runs": [
       {
         "gpu": 0,
@@ -35,12 +54,24 @@
         "stdout": "",
         "stderr": ""
       }
-    ]
+    ],
+    "phase_seconds": {
+      "Precompilation": 2.079051584,
+      "Compilation": 7.437136103,
+      "Linking": 0.07273587
+    }
   },
   {
     "program": "p2-broadcast",
-    "build": "exit=0 errors=0 warnings=0 seconds=12",
-    "free_bytes_before_build": 7636111360,
+    "build": "exit=0 errors=0 warnings=0 seconds=11",
+    "free_bytes_before_build": 14899924992,
+    "full_build_evidence": {
+      "precompile_invoked": true,
+      "fresh_nonincremental_compile": true,
+      "compilation_timed": true,
+      "object_size_reported": true,
+      "link_invoked": true
+    },
     "runs": [
       {
         "gpu": 0,
@@ -54,12 +85,24 @@
         "stdout": "",
         "stderr": ""
       }
-    ]
+    ],
+    "phase_seconds": {
+      "Precompilation": 2.08871543,
+      "Compilation": 7.036526908,
+      "Linking": 0.071250213
+    }
   },
   {
     "program": "p2-all",
-    "build": "exit=0 errors=0 warnings=0 seconds=12",
-    "free_bytes_before_build": 8328003584,
+    "build": "exit=0 errors=0 warnings=0 seconds=11",
+    "free_bytes_before_build": 19754311680,
+    "full_build_evidence": {
+      "precompile_invoked": true,
+      "fresh_nonincremental_compile": true,
+      "compilation_timed": true,
+      "object_size_reported": true,
+      "link_invoked": true
+    },
     "runs": [
       {
         "gpu": 0,
@@ -73,12 +116,24 @@
         "stdout": "",
         "stderr": ""
       }
-    ]
+    ],
+    "phase_seconds": {
+      "Precompilation": 2.049992555,
+      "Compilation": 7.637688345,
+      "Linking": 0.072595083
+    }
   },
   {
     "program": "p2-errors",
-    "build": "exit=0 errors=0 warnings=0 seconds=11",
-    "free_bytes_before_build": 7799644160,
+    "build": "exit=0 errors=0 warnings=0 seconds=9",
+    "free_bytes_before_build": 19904159744,
+    "full_build_evidence": {
+      "precompile_invoked": true,
+      "fresh_nonincremental_compile": true,
+      "compilation_timed": true,
+      "object_size_reported": true,
+      "link_invoked": true
+    },
     "runs": [
       {
         "gpu": 0,
@@ -92,12 +147,24 @@
         "stdout": "",
         "stderr": ""
       }
-    ]
+    ],
+    "phase_seconds": {
+      "Precompilation": 2.054642182,
+      "Compilation": 6.235334116,
+      "Linking": 0.069893617
+    }
   },
   {
     "program": "p2-release-failure",
     "build": "exit=0 errors=0 warnings=0 seconds=9",
-    "free_bytes_before_build": 7191101440,
+    "free_bytes_before_build": 19417915392,
+    "full_build_evidence": {
+      "precompile_invoked": true,
+      "fresh_nonincremental_compile": true,
+      "compilation_timed": true,
+      "object_size_reported": true,
+      "link_invoked": true
+    },
     "runs": [
       {
         "gpu": 0,
@@ -111,6 +178,11 @@
         "stdout": "",
         "stderr": ""
       }
-    ]
+    ],
+    "phase_seconds": {
+      "Precompilation": 2.056262487,
+      "Compilation": 5.434624192,
+      "Linking": 0.06452068
+    }
   }
 ]

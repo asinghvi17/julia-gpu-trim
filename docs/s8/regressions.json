@@ -1,0 +1,45 @@
+{
+  "sealed_load": {
+    "exit": 0,
+    "stdout": "S8 runtime_codegen=false: using CUDA and cuBLAS precompile/load PASS\n",
+    "undeclared_binding_warnings": false
+  },
+  "core_policy_cli": {
+    "exit": 0,
+    "stdout": "S8 sealed imports, system driver, version diagnostics and bundle CLI: PASS\n"
+  },
+  "aot_compatibility": {
+    "exit": 0,
+    "stdout": "S8 capture/driver and compute capability diagnostics: PASS\n"
+  },
+  "verifier_audit": {
+    "exit": 0,
+    "stdout": "S8 verifier audit: explicit clean summary, real error counts and fatal propagation PASS\n"
+  },
+  "jit": [
+    {
+      "gpu": 0,
+      "exit": 0,
+      "stdout": "runtime_codegen=true: ordinary @cuda, KA and broadcast compile/launch PASS without registrations\nruntime=13.3.0 compiler=13.3.73 driver=13.4.0\n"
+    },
+    {
+      "gpu": 1,
+      "exit": 0,
+      "stdout": "runtime_codegen=true: ordinary @cuda, KA and broadcast compile/launch PASS without registrations\nruntime=13.3.0 compiler=13.3.73 driver=13.4.0\n"
+    }
+  ],
+  "patch_sha256": {
+    "S8-01-CUDACore-toolkit-policy.patch": "7e1bfadbe76b3505d8e8ab3f593b4b243a52ae875b84133198585d085112affd",
+    "S8-02-CUDA_Driver_jll-artifact-free-system-driver.patch": "609ad7410d5e1b5accbd29d5f2f31518a8da39fc3cd12d5f6083068748f3c806",
+    "S8-03-JuliaC-explicit-artifact-omission.patch": "d8c988d5b021c58d04e8c792f67073606080b2c4af5cb5ca449a3ee290df6305"
+  },
+  "fresh_reproduction": {
+    "source_files_identical": true,
+    "pinned_environment_byte_identical": true,
+    "clean_package_heads": {
+      "CUDACore": "3af252b3c33bb6bd0798b6dfb47c09e6f8011e28",
+      "CUDA_Driver_jll": "4495d32528167d01249e0c6d76c56081658a7b79",
+      "JuliaC": "4798766098992b2c3bbc2dea0316bdf274924a76"
+    }
+  }
+}

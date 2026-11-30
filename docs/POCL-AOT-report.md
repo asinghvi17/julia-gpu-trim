@@ -16,6 +16,8 @@ native SPIR-V-to-CPU compilation; eliminating that is outside phase 1.
 
 ## Environment and commands
 
+The entire POCL CI job pins `julia +1.13` to **1.13.3**, matching the fixture and 445/4 baseline; a Julia version bump requires recapture with `capture.jl`.
+
 Linux x86_64; Julia **1.13.3** through `julia +1.13`; JuliaC **0.3.12**;
 OpenCL **1.0.0** (latest release verified against
 [upstream releases](https://github.com/JuliaGPU/OpenCL.jl/releases));

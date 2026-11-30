@@ -1,5 +1,10 @@
 # S8: sealed CUDA toolkit removal
 
+Review follow-up: source fixes and pinned setup are committed. The original measurements
+below are retained pending the new six-program matrix, CUDA/cuBLAS load probe and JIT
+regression. Revalidation is waiting for the shared host to reach 6 GiB `MemFree`; these
+original passes are not claimed as tests of the review fixes.
+
 Measured on 2026-11-30 on juliahub-omniverse: two NVIDIA RTX A5000 (sm_86),
 driver 615.71.09, driver API 13.4, Julia 1.13.3, Linux x86_64.
 Stripping used GNU Binutils for Ubuntu 2.46.
@@ -25,7 +30,9 @@ the package still supplies the system driver library name. JIT remains the defau
 The host array/launch path uses the **driver API**, including memory allocation, copies,
 streams, synchronization, module loading and launches. The only `libcudart` calls in
 CUDACore are version queries. The initializer and context creation had toolkit-version
-checks; these now run only with runtime codegen. A sealed `runtime_version()` or
+checks; these now run only with runtime codegen. The selection flags remain defined
+from compile-time preferences in sealed mode; the disabled provider bindings are
+explicitly `nothing`, and downstream packages select and import their own providers. A sealed `runtime_version()` or
 `compiler_version()` throws an explicit missing-toolkit diagnostic. `driver_version()`
 still returns the real driver's API version. No toolkit version is fabricated.
 
@@ -44,11 +51,15 @@ libpciaccess. Lazy dlopen does not prevent their initializers from resolving art
 paths. These are unused compiler/PoCL facilities in these CUDA applications. The driver
 is not stubbed; the CUDA runtime/compiler/NVPTX JLLs are not imported in sealed mode.
 
-This deployment mode is specific to applications whose runtime uses no package
-artifacts. cuBLAS/cuFFT/cuDNN or other artifact-backed libraries require their runtime
-payloads. Ordinary Julia loading/building still uses compiler dependencies from the
-shared depot. This does not make Pkg installation artifact-free, nor does it make the
-plain `--bundle` flag automatically infer runtime artifact dependencies.
+The six CUDACore-only launchers support artifact-free deployment. Ordinary sealed
+`using CUDA` and `using cuBLAS` are separate load/precompile checks against the shared
+depot, with their dependencies present. The CUDA umbrella also imports CUDATools and
+its compiler JLL; `runtime_codegen=false` does not suppress downstream package imports.
+A trimmed cuBLAS/cuFFT/cuDNN application is not established by these results. Copying
+runtime libraries alone does not establish that JLL initialization, artifact lookup,
+other imports and host call paths work after trimming. Such applications require their
+own artifact selection, initializer audit and trim/run validation. This does not make
+Pkg installation artifact-free or make plain `--bundle` infer runtime dependencies.
 
 ## Versions and preferences
 
@@ -61,11 +72,14 @@ additional package changes. The sealed environment has `runtime_codegen=false`,
 `CUDA_Driver_jll compat=false`, CUDA runtime `version="13.3"`, `local=false`,
 `LazyJLLWrappers lazy_libraries=true`. The JIT twin changes only `runtime_codegen=true`.
 
-The JuliaC path dependency is added with Pkg.develop; resolution updates the template's
-stdlib metadata for MozillaCACerts_jll and PCRE2_jll to the current registry entries.
-Actual bundled libraries come from the same Julia 1.13.3 installation before and after.
-Pkg emits the template's existing manifest-hash warning during build setup; it is not a
-trim verifier warning. The verifier counts below are zero.
+S8 setup now copies the checked-in `environment-s8/{Project,Manifest,LocalPreferences}.toml`
+and instantiates without resolving or calling `Pkg.develop`. JuliaC is a relative path
+dependency in both files. MozillaCACerts_jll 2026.10.20 and PCRE2_jll 10.47.0+0 are fixed
+in that manifest, together with CUDA/cuBLAS 6.5.1 for the downstream load check. A fresh
+instantiation leaves the manifest byte-identical. Setup commits each S8 patch in
+`src/<package>` with an `S8: <patch filename>` message, just like the CUT patches.
+The boot environment resolves only to locate the exact release sources; its indirect
+versions do not replace the sealed manifest.
 
 The JIT version probe reports `runtime=13.3.0 compiler=13.3.73`,
 `NVPTX backend=23.1.2+3`, `driver=libcuda.so.1 API=13.4.0`, and
@@ -78,13 +92,17 @@ file sizes, excluding symlinks, and every retained file. MiB/GiB use powers of 1
 The original bundle was measured before changing sources or application stubs.
 The starting repository HEAD was `20bd38e054de5d6d3ad18fe84c7229f0ec25151b`.
 
-| Component | Before, bytes | Final combined, bytes |
-| --- | ---: | ---: |
-| Executable directory | 16,904,192 | 8,458,240 |
-| Julia/stdlib libraries | 96,063,488 | 67,641,344 |
-| share directory (including certificates) | 2,952,417,280 | 208,896 |
-| Root directory | 4,096 | 4,096 |
-| **Total** | **3,065,389,056** | **76,312,576** |
+| Component | Before, unstripped bytes | S8, unstripped bytes | S8, stripped bytes |
+| --- | ---: | ---: | ---: |
+| Executable directory | 16,904,192 | 15,093,760 | 8,458,240 |
+| Julia/stdlib libraries | 96,063,488 | 96,063,488 | 67,641,344 |
+| share directory (including certificates) | 2,952,417,280 | 208,896 | 208,896 |
+| Root directory | 4,096 | 4,096 | 4,096 |
+| **Total** | **3,065,389,056** | **111,370,240** | **76,312,576** |
+
+S8 itself removes the `share/` artifact payload (2.95 GB to 0.2 MB) and about 1.8 MB
+from `bin/`. The library directory is unchanged before stripping; all of its reduction
+in the last column comes from `strip --strip-debug`.
 
 The final library payload includes OpenBLAS, libblastrampoline, SuiteSparse, the Julia
 runtime and the other stdlib/system-support libraries copied by stock JuliaC. No
@@ -291,3 +309,38 @@ this fresh root; the saved patches reproduce the sources used for the measured m
 Final `du -sh`: work 13 MiB, build 4 KiB, logs 264 KiB, outputs 4 KiB (empty),
 task-private `$TMPDIR` 14 MiB. The shared default Julia depot was used throughout,
 with `julia +1.13` from PATH and no depot override. No bundles or gigabyte payloads remain.
+
+## Review fixes and compatibility metadata
+
+S8-01 adds `AOTCompatibilityError` and checks capture requirements at the first launch,
+before `CuModule` loads the cubin. Build-time registration reads `capture_ptxas`,
+`capture_toolkit` and `min_compute_capability` from the existing metadata files; the
+runtime image retains just the version and capability values. No runtime TOML parsing
+or toolkit load is needed. The existing cubins embed ptxas 13.3.73 (vadd) and 13.5.37
+(KA and broadcast); all target baseline sm_86, with minimum compute capability 8.6.
+The check preserves CUDA 11+ same-major minor-version compatibility for cubins, and
+rejects an older driver major or an incompatible SM before an opaque driver image
+error. Driver-free tests cover both negative cases and a same-major older-minor pass;
+the native errors program also exercises the typed failures and their printed message.
+
+`validate-s8.py` now runs separate core-only, CUDA/cuBLAS-load and AOT diagnostic probes
+before building. `build-bundle.sh` writes `errors=unknown warnings=unknown` when the
+verifier summary is absent, which the validator rejects. Verbose build logs and the
+validation JSON must show precompile invocation, fresh `--output-incremental=no`
+compilation, compilation timing, object size and native linking. This will distinguish
+ordinary package-cache reuse from a skipped application build when revalidation runs.
+
+S8-02 shares one system-driver preference read with CUT-05's `SYSTEM_DRIVER_ONLY`.
+Its deliberately unmatched `tegra="system"` platform tag selects no compatibility
+artifact or generated wrapper. The JIT twin with `compat=false` also loses the wrapper's
+`cuda_inspect_driver`; `inspect_driver` already checks `@isdefined`, so this is harmless.
+
+## Upstream notes
+
+* S8-02 belongs in the Yggdrasil recipe that generates CUDA_Driver_jll, rather than
+  only in the generated wrapper repository.
+* S8-03's explicit global artifact omission suits these applications. An upstream
+  design should consider per-package exclusions for mixed runtime/build dependencies.
+* Sealed `runtime_version()`/`compiler_version()` still use explicit `ErrorException`
+  diagnostics. A typed missing-toolkit error is an upstream API refinement; it is
+  separate from the typed AOT driver/capability error added here.

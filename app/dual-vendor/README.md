@@ -60,11 +60,12 @@ shutdown warnings with system HIP 7.1.52801. The executable does not discover
 or download ROCm. To select a different soname or absolute provider, change
 the `sealed_hip_library` preference and rebuild.
 
-Native AMD execution passes on homebox with Julia 1.13.4 and artifact HIP
-7.17.26434; see the report for results and the build fix above. Run with
+The earlier masked build passed native AMD execution on homebox with Julia
+1.13.4 and artifact HIP 7.17.26434; the current fixes need the homebox
+revalidation specified in the report. Run with
 `CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES=0` and require `backend: AMD gfx1200`,
 the final AMD PASS line, exit zero and empty stderr. Explicit HIP visibility
-matters: this provider inherits an empty CUDA mask when the HIP mask is unset.
+matters: HIP honors CUDA_VISIBLE_DEVICES when HIP_VISIBLE_DEVICES is unset.
 An unavailable or incompatible HIP provider returns `no compatible AMD device
 (requires gfx1200)`, which is not AMD kernel
 validation. These are non-bundled executables; matching Julia runtime libraries

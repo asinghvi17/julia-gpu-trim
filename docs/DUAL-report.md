@@ -1,5 +1,147 @@
 # Dual-vendor safe-trim report
 
+## Review fixes and current validation contract
+
+Review-fix work starts at verified HEAD `a258b6f3` (PR #4's dual-vendor
+baseline). Older measurements below record the masked workaround; the root
+cause is now fixed in the package and preferences. DUAL-01 returns false from
+sealed `functional()` during `jl_generating_output`, before opening HIP.
+`OncePerProcess` discards that build-time result. Setup also lists AK's
+`AMDGPUExt` UUID in `[extras]` and disables its `precompile_workload`, mirroring
+the CUDA extension. This prevents AK from creating serialized `MEMORY_POOLS`,
+`CONTEXTS`, `ALL_DEVICES`/`DEFAULT_DEVICE`, `STREAM_POOLS` and `MEMORY_STATS`.
+The stale `hipMemPool_t` in the original image explains the runtime
+`hipMemPoolGetAttribute` / `hipErrorInvalidValue` failure. Build masks remain
+an additional precaution. Setup explicitly pins AcceleratedKernels **0.5.14**,
+Preferences **1.6.1** and KernelInterface **0.4.7**. The patch count is eight
+CUT + AMD patches, then DUAL-01 = nine.
+
+Selection checks NVIDIA ordinal zero against the sm_86 cubin's same-major rule
+(**major 8, capability >= 8.6**), then AMD ordinal zero for base `gcnArchName`
+**gfx1200** (HIP feature suffixes are allowed). DUAL-01 queries the versioned
+HIP property ABI directly without populating device/context/pool globals.
+NVIDIA selection never loads HIP. If neither is compatible, exit is zero,
+stderr is empty, and current exact stdout is:
+
+```text
+no compatible NVIDIA device (requires major 8, capability >= 8.6)
+no compatible AMD device (requires gfx1200)
+```
+
+For AMD execution the first line is the NVIDIA fallback line above, followed by
+`backend: AMD gfx1200` and the unchanged AMD PASS line. Older output quoted below
+is historical. Kernel/check failures still return nonzero (1–11).
+
+**Visibility caveat:** HIP honors `CUDA_VISIBLE_DEVICES` when
+`HIP_VISIBLE_DEVICES` is unset. This is provider behavior, potentially also in
+system ROCm. The committed `tests/run.py --vendor amd` replaces the old heredoc.
+It clears inherited masks/fault injection, sets CUDA/HIP/ROCR explicitly per
+normal case, and requires exact stdout. Only its dedicated inheritance case
+intentionally leaves HIP and ROCR unset.
+
+### Required homebox revalidation after these fixes
+
+Run sequentially from the repository root with `julia +1.13` from PATH and the
+shared default depot. Keep one precompile/build active and at least 6 GiB
+available memory; the build script enforces that gate. Use a fresh source root.
+Capture is unnecessary: the 12 images did not change. Use the quiet real
+artifact HIP provider for **both** builds and runtime suites. Never put the
+fake test provider on a build library path.
+
+```sh
+env JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_PKG_PRECOMPILE_AUTO=0 julia +1.13 --startup-file=no app/dual-vendor/setup.jl "$TMPDIR/dual-review-source"
+env JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_PKG_PRECOMPILE_AUTO=0 julia +1.13 --startup-file=no --project="$TMPDIR/dual-review-source/environment" -e 'using ROCm_Runtime; write(joinpath(ENV["TMPDIR"], "hip-provider.txt"), string(ROCm_Runtime.libamdhip64))'
+HIP_LIBDIR=$(dirname "$(cat "$TMPDIR/hip-provider.txt")")
+export LD_LIBRARY_PATH="$HIP_LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+env JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_PKG_PRECOMPILE_AUTO=0 CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES=0 ROCR_VISIBLE_DEVICES=0 julia +1.13 --startup-file=no --project="$TMPDIR/dual-review-source/environment" -e 'using AMDGPU; println(AMDGPU.device()); println("HIP runtime: ", AMDGPU.HIP.runtime_version())'
+env JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_PKG_PRECOMPILE_AUTO=0 CUDA_VISIBLE_DEVICES=-1 HIP_VISIBLE_DEVICES=-1 ROCR_VISIBLE_DEVICES=-1 julia +1.13 --startup-file=no --project="$TMPDIR/dual-review-source/environment" app/dual-vendor/test-cache.jl
+env JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_PKG_PRECOMPILE_AUTO=0 CUDA_VISIBLE_DEVICES=-1 HIP_VISIBLE_DEVICES=-1 ROCR_VISIBLE_DEVICES=-1 julia +1.13 --startup-file=no --project="$TMPDIR/dual-review-source/environment" -e 'using AMDGPU; include("tools/lifecycle.jl")'
+env PROJECT="$TMPDIR/dual-review-source/environment" bash app/dual-vendor/build.sh
+cc -shared -fPIC -o "$TMPDIR/hide-drivers.so" app/dual-vendor/tests/hide-drivers.c -ldl
+mkdir -p "$TMPDIR/hip-probe"
+cc -shared -fPIC -o "$TMPDIR/hip-probe/libamdhip64.so.7" app/dual-vendor/tests/probe-hip.c
+python3 app/dual-vendor/tests/run.py "$TMPDIR/dual-build/dual-gpu" "$TMPDIR/hide-drivers.so" "$TMPDIR/dual-runs-amd.json" --vendor amd --hip-provider "$(cat "$TMPDIR/hip-provider.txt")" --hip-probe-dir "$TMPDIR/hip-probe"
+env PROJECT="$TMPDIR/dual-review-source/environment" DUAL_BUILD_MASK_GPUS=0 BUILD_ROOT="$TMPDIR/dual-build-no-mask" LOG_ROOT="$TMPDIR/dual-logs-no-mask" bash app/dual-vendor/build.sh
+python3 app/dual-vendor/tests/run.py "$TMPDIR/dual-build-no-mask/dual-gpu" "$TMPDIR/hide-drivers.so" "$TMPDIR/dual-runs-amd-no-mask.json" --vendor amd --hip-provider "$(cat "$TMPDIR/hip-provider.txt")" --hip-probe-dir "$TMPDIR/hip-probe"
+stat -c '%n %s bytes' "$TMPDIR/dual-build/dual-gpu" "$TMPDIR/dual-build-no-mask/dual-gpu"
+sha256sum "$TMPDIR/dual-build/dual-gpu" "$TMPDIR/dual-build-no-mask/dual-gpu"
+readelf -d "$TMPDIR/dual-build-no-mask/dual-gpu"
+ldd "$TMPDIR/dual-build-no-mask/dual-gpu"
+```
+
+Require both builds to exit zero with 0 trim errors / 0 trim warnings and no
+native-handle/workload diagnostics. `DUAL_BUILD_MASK_GPUS=0` explicitly unsets
+all three masks, proving the package/prefs fix with AMD visible. Require all
+six AMD harness cases to pass on **each** executable, including real kernels,
+allocations/lifecycle, simulated architecture rejection, hidden devices,
+missing drivers, HIP mask inheritance and fake gfx1100 rejection. Require
+test-cache and 553 lifecycle assertions to pass; the lifecycle mock cleanup
+diagnostic is intentional. Record provider version, sizes/hashes and native
+dependencies. Retain scratch below 1 GiB; commit no binaries or bundles.
+
+### NVIDIA validation of the review fixes
+
+Validated on 2026-11-30 from baseline
+`a258b6f3c104331abd664a2ae62f688953bb2409`; the tested implementation and harness
+are committed at `aef245dd62d0a4c08ede6ddda316340aafe23c77` (this report is a
+subsequent documentation commit). Julia **1.13.3** via `julia +1.13`, two
+**RTX A5000 (sm_86)** devices, NVIDIA driver **615.71.09**, shared default depot.
+Setup applied all nine patches cleanly and resolved the explicit dependency
+pins. Both AK extension workload preferences were queried through Preferences
+by UUID and returned false.
+
+The shipped `build.sh` ran once with its default masks and once with
+`DUAL_BUILD_MASK_GPUS=0`, using separate build/log directories. Both serial,
+non-bundled `--experimental --trim=safe` builds exited **0** at **0 trim errors /
+0 trim warnings**. Neither log contained warnings, errors or cache-miss/native
+handle diagnostics. The unmasked build proves NVIDIA build/run remains sound
+with GPUs visible; it does **not** validate real AMD allocations on this host.
+
+Each executable passed all **seven** native harness cases, with exact stdout,
+exit **0** and empty stderr:
+
+| Case | Evidence |
+|---|---|
+| NVIDIA ordinal 0 | Full kernel, errors, typed cache miss and lifecycle PASS |
+| NVIDIA ordinal 1 | Same PASS on the second A5000 |
+| Simulated unsupported NVIDIA | Clean fallback / no compatible GPU |
+| All three visibility masks `-1` | Clean no compatible GPU |
+| Drivers denied by shim, masks explicitly `0` | Clean no compatible GPU |
+| NVIDIA with fake HIP available | NVIDIA PASS; HIP library not even loaded (empty trace) |
+| Rejected NVIDIA, fake HIP gfx1100 | Trace `loaded/init/count/properties`; clean architecture rejection |
+
+The hidden-device `test-cache.jl` passed all enrolled-image, typed-miss and
+NVIDIA architecture boundary checks (8.0/8.6/8.9/9.0/7.5), with all AMD device,
+context, stream, pool and memory-stat globals empty. The ordinary-Julia lifecycle
+regression passed **553 assertions** (12 + 11 + 8 + 10 + 505 + 7); its intentional
+mock cleanup-failure diagnostic is separate from native stderr. The fake HIP
+`tests/probe.jl` also accepted `gfx1200` and `gfx1200:sramecc+:xnack-`, rejected
+the lookalike `gfx12000`, and verified those globals stayed empty.
+
+| Build | Bytes | SHA-256 |
+|---|---:|---|
+| Default masks | 19,495,840 | `6fd7f3cc0e63dc559442825590ea790014c34435f6157dabbabd1a00981f2c44` |
+| No masks | 19,495,928 | `b44344b9655dd436ac14b0e74e911d3cb551039e9568c0fee89c6608f118368c` |
+
+No byte-for-byte reproducibility is claimed. `readelf -d` on the unmasked
+executable reports only `libjulia.so.1.13`, `libjulia-internal.so.1.13`, `libm.so.6`
+and `libc.so.6` as `NEEDED`, with Julia 1.13.3 runtime RUNPATHs. `ldd` found no
+missing dependencies. `bash -n` and strict C shim compilation passed. Retained
+task scratch measured **61 MiB**. No executable, library, bundle or generated
+image was committed. Actual AMD execution after these fixes remains the
+homebox follow-up specified above.
+
+NVIDIA reproduction uses the same setup/cache/lifecycle commands as above with
+source root `$TMPDIR/dual-final`; omit the real HIP provider setup. The build
+and suite commands used here were:
+
+```sh
+env PROJECT="$TMPDIR/dual-final/environment" bash app/dual-vendor/build.sh
+python3 app/dual-vendor/tests/run.py "$TMPDIR/dual-build/dual-gpu" "$TMPDIR/hide-drivers.so" "$TMPDIR/dual-runs.json" --hip-probe-dir "$TMPDIR/hip-probe"
+env PROJECT="$TMPDIR/dual-final/environment" DUAL_BUILD_MASK_GPUS=0 BUILD_ROOT="$TMPDIR/dual-build-no-mask" LOG_ROOT="$TMPDIR/dual-logs-no-mask" bash app/dual-vendor/build.sh
+python3 app/dual-vendor/tests/run.py "$TMPDIR/dual-build-no-mask/dual-gpu" "$TMPDIR/hide-drivers.so" "$TMPDIR/dual-runs-no-mask.json" --hip-probe-dir "$TMPDIR/hip-probe"
+```
+
 ## Omniverse NVIDIA validation (restored handoff)
 
 This section restores the essentials supplied by the operator from the dropped
@@ -34,7 +176,10 @@ arithmetic. CUDA-hidden and driver-unavailable runs exited cleanly with no GPU.
 The ordinary-Julia lifecycle regression passed **553 assertions**; its mock
 release-failure diagnostic is intentional.
 
-## Homebox handoff and remaining validation
+## Original homebox handoff (historical)
+
+These commands record the original workflow. For current source, use the
+required homebox revalidation section above, including the unmasked build.
 
 Run from the repository root, sequentially, with the shared default Julia depot
 and one build/precompile at a time. Use `julia +1.13` from PATH; if absent, use
@@ -58,9 +203,8 @@ ldd "$TMPDIR/dual-build/dual-gpu"
 ```
 
 `build.sh` invokes JuliaC with `--output-exe dual-gpu --experimental --trim=safe`
-and the sealed environment, in `$TMPDIR/dual-build`. The original `tests/run.py`
-expects two NVIDIA devices and must be adapted or its AMD cases run separately
-on homebox.
+and the sealed environment, in `$TMPDIR/dual-build`. For current homebox runs use
+the complete commands above and `tests/run.py --vendor amd`.
 
 The compile-time HIP preference is `sealed_hip_library="libamdhip64.so.7"`.
 Prepend `dirname(ROCm_Runtime.libamdhip64)` to `LD_LIBRARY_PATH` to select the
@@ -68,7 +212,10 @@ quiet artifact provider. Earlier AMD validation used artifact HIP **7.17.26434**
 without stderr. System HIP **7.1.52801** computed correctly but emitted native
 shutdown-signal warnings; that is not a clean runtime pass.
 
-With CUDA hidden, require exit zero, empty stderr, and:
+HIP honors CUDA_VISIBLE_DEVICES when HIP_VISIBLE_DEVICES is unset. Hide CUDA
+with `CUDA_VISIBLE_DEVICES=""` and explicitly select AMD with
+`HIP_VISIBLE_DEVICES=0 ROCR_VISIBLE_DEVICES=0`. The original validation required
+exit zero, empty stderr, and this historical output:
 
 ```text
 no NVIDIA device
@@ -121,10 +268,11 @@ consistent with process-specific pool state being retained during image
 construction. Rebuilding with both vendors hidden eliminated the workload,
 the diagnostics and the runtime failure.
 
-The only build change is in `app/dual-vendor/build.sh`: export
+The initial workaround changed only `app/dual-vendor/build.sh`: export
 `CUDA_VISIBLE_DEVICES=-1 HIP_VISIBLE_DEVICES=-1 ROCR_VISIBLE_DEVICES=-1` before
-JuliaC starts. The app README records the reason. The kernels and package
-patches are unchanged. `bash -n app/dual-vendor/build.sh` passed.
+JuliaC starts. The kernels and package patches were unchanged at that point;
+the later package/prefs root-cause fix is described above.
+`bash -n app/dual-vendor/build.sh` passed.
 
 The final non-bundled `--experimental --trim=safe` build exited **0**, with
 **0 trim errors / 0 trim warnings** and no other warning/error diagnostics in
@@ -248,40 +396,12 @@ env JULIA_NUM_PRECOMPILE_TASKS=1 JULIA_PKG_PRECOMPILE_AUTO=0 /home/factory/.juli
 cc -shared -fPIC -o "$TMPDIR/hide-drivers.so" app/dual-vendor/tests/hide-drivers.c -ldl
 ```
 
-The native AMD test replaces the NVIDIA-specific `tests/run.py` invocation:
+The native AMD test is now committed in `tests/run.py` (including exact stdout
+and cleared inherited visibility). Use the current suite instead of the former
+inline harness:
 
 ```sh
-python3 - <<'PY'
-import json, os, pathlib, subprocess
-root = pathlib.Path(os.environ['TMPDIR'])
-provider = pathlib.Path((root / 'hip-provider.txt').read_text())
-binary = root / 'dual-build/dual-gpu'
-linked = subprocess.check_output(['ldd', str(binary)], text=True)
-runtime_dirs = [str(pathlib.Path(line.split('=>', 1)[1].split()[0]).parent)
-                for line in linked.splitlines() if 'libjulia' in line and '=>' in line]
-base = dict(os.environ)
-for key in ('CUDA_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'ROCR_VISIBLE_DEVICES', 'LD_PRELOAD'):
-    base.pop(key, None)
-base['LD_LIBRARY_PATH'] = ':'.join([str(provider.parent)] + runtime_dirs + [base.get('LD_LIBRARY_PATH', '')])
-passed = 'no NVIDIA device\nbackend: AMD gfx1200\nAMD: vadd, KA saxpy, broadcast, cache miss, lifecycle PASS\n'
-absent = 'no NVIDIA device\nno AMD device\n'
-results = []
-for label, overrides, expected in (
-    ('amd-default-visibility', {}, passed),
-    ('amd-cuda-hidden', {'CUDA_VISIBLE_DEVICES': '', 'HIP_VISIBLE_DEVICES': '0'}, passed),
-    ('cuda-mask-inherited-by-hip', {'CUDA_VISIBLE_DEVICES': ''}, absent),
-    ('amd-hidden', {'CUDA_VISIBLE_DEVICES': '', 'HIP_VISIBLE_DEVICES': '-1', 'ROCR_VISIBLE_DEVICES': '-1'}, absent),
-    ('drivers-unavailable', {'LD_PRELOAD': str(root / 'hide-drivers.so')}, absent),
-):
-    run = subprocess.run([str(binary)], env=base | overrides, capture_output=True, text=True, timeout=120)
-    record = dict(label=label, overrides=overrides, exit=run.returncode, stdout=run.stdout, stderr=run.stderr)
-    results.append(record)
-    (root / 'dual-runs-amd.json').write_text(json.dumps(dict(provider=str(provider), runs=results), indent=2) + '\n')
-    print(json.dumps(record), flush=True)
-    if run.returncode or run.stderr or run.stdout != expected:
-        raise SystemExit('FAIL: ' + label)
-print('All five native cases PASS; runtime stderr empty in every case.')
-PY
+python3 app/dual-vendor/tests/run.py "$TMPDIR/dual-build/dual-gpu" "$TMPDIR/hide-drivers.so" "$TMPDIR/dual-runs-amd.json" --vendor amd --hip-provider "$(cat "$TMPDIR/hip-provider.txt")"
 ```
 
 For the ordinary-Julia lifecycle/device/comparison probes, use the same provider

@@ -39,22 +39,8 @@ include("device.jl")
     end
 end
 
-# Exercise the actual macro used to generate sealed native wrappers, including
-# both bounded OOM retries and non-retryable error propagation.
-@eval OpenCL.cl begin
-    const aot_test_calls = Ref(0)
-    @checked function aot_test_retry(code)
-        aot_test_calls[] += 1
-        aot_test_calls[] < 3 ? code : CL_SUCCESS
-    end
-end
-@testset "Native failures and bounded retries" begin
-    OpenCL.cl.aot_test_calls[] = 0
-    OpenCL.cl.aot_test_retry(OpenCL.cl.CL_OUT_OF_RESOURCES)
-    @test OpenCL.cl.aot_test_calls[] == 3
-    OpenCL.cl.aot_test_calls[] = 0
-    @test_throws OpenCL.cl.CLError OpenCL.cl.aot_test_retry(OpenCL.cl.CL_INVALID_VALUE)
-    @test OpenCL.cl.aot_test_calls[] == 1
+include("test-retries.jl")
+@testset "Native build log" begin
     program = OpenCL.cl.Program(; source="__kernel void invalid(")
     err = try
         OpenCL.aot_build_program(program, OpenCL.cl.device())

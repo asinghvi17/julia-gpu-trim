@@ -31,3 +31,14 @@ backend = select_pocl_cpu()
     @test Array(rev) == vec(reverse(reshape(xhost[1:512], 64, 8); dims=1))
     foreach(OpenCL.unsafe_free!, (x, y, input, sums, rev))
 end
+
+include("test-retries.jl")
+@testset "JIT diagnostics respect redirected stderr" begin
+    mktemp() do path, io
+        redirect_stderr(io) do
+            wait(OpenCL.cl.log_error("redirected OpenCL diagnostic"))
+        end
+        flush(io)
+        @test occursin("redirected OpenCL diagnostic", read(path, String))
+    end
+end

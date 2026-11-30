@@ -2,32 +2,44 @@ Rationale: Specialize the sealed OpenCL host graph while preserving native initi
 
 --- a/lib/cl/api.jl
 +++ b/lib/cl/api.jl
-@@ -34,6 +34,24 @@
+@@ -12,5 +12,5 @@
+ Macro for wrapping a function definition returning a status code. Two versions of the
+-function will be generated: `foo`, with the function body wrapped by an invocation of the
+-`check` function (to be implemented by the caller of this macro), and `unchecked_foo` where no
+-such invocation is present and the status code is returned to the caller.
++function will be generated: `foo`, which checks the status and retries allocation failures
++after incremental and full garbage collection, and `unchecked_foo`, which returns the
++status code directly. The checked wrapper attempts the operation at most three times.
+ """
+@@ -31,10 +31,24 @@
+         $body
+     end
+ 
+-    # generate a "safe" version that performs a check
++    # Inline a bounded retry loop in every mode. A closure through check and
++    # retry_reclaim forms an inference cycle with native finalization.
++    unchecked_name = Symbol("unchecked_", sig.args[1])
++    # Native wrapper arguments are names, optionally with type annotations.
++    call_args = map(arg -> Meta.isexpr(arg, :(::)) ? arg.args[1] : arg, sig.args[2:end])
++    call = Expr(:call, unchecked_name, call_args...)
      safe_body = quote
-         check() do
-             $body
-+        end
-+    end
-+    if !OpenCL.GPUCompiler.RUNTIME_CODEGEN
-+        # Inline the native operation and bounded OOM retries. Passing its
-+        # closure through check/retry_reclaim forms a recursive inference cycle
-+        # with finalization, leaving no callable CodeInstance for the verifier.
-+        safe_body = quote
-+            res = $body
-+            if res == CL_OUT_OF_RESOURCES || res == CL_MEM_OBJECT_ALLOCATION_FAILURE || res == CL_OUT_OF_HOST_MEMORY
-+                GC.gc(false)
-+                res = $body
-+                if res == CL_OUT_OF_RESOURCES || res == CL_MEM_OBJECT_ALLOCATION_FAILURE || res == CL_OUT_OF_HOST_MEMORY
-+                    GC.gc(true)
-+                    res = $body
-+                end
+-        check() do
+-            $body
++        phase = 0
++        while true
++            res = $call
++            if res == CL_SUCCESS
++                return nothing
++            elseif (res == CL_OUT_OF_RESOURCES || res == CL_MEM_OBJECT_ALLOCATION_FAILURE || res == CL_OUT_OF_HOST_MEMORY) && phase < 2
++                GC.gc(phase == 1)
++                phase += 1
++            else
++                throw_api_error(res)
 +            end
-+            res == CL_SUCCESS || throw_api_error(res)
-+            return nothing
          end
      end
      safe_sig = Expr(:call, sig.args[1], sig.args[2:end]...)
-@@ -182,7 +200,9 @@
+@@ -182,7 +196,9 @@
          ocd_filenames *= ":" * ENV["OCL_ICD_FILENAMES"]
      end
  
@@ -38,7 +50,7 @@ Rationale: Specialize the sealed OpenCL host graph while preserving native initi
          num_platforms = Ref{Cuint}()
          @gcsafe_ccall libopencl.clGetPlatformIDs(
              0::cl_uint, C_NULL::Ptr{cl_platform_id},
-@@ -194,6 +214,12 @@
+@@ -194,6 +210,12 @@
                        Please install a system-wide OpenCL driver, or load one together with OpenCL.jl,
                        e.g., by doing `using OpenCL, pocl_jll`."""
          end
@@ -53,7 +65,7 @@ Rationale: Specialize the sealed OpenCL host graph while preserving native initi
  
 --- a/lib/cl/context.jl
 +++ b/lib/cl/context.jl
-@@ -34,11 +34,12 @@
+@@ -34,11 +34,21 @@
  const io_lock = ReentrantLock()
  function log_error(message...)
      @async begin
@@ -63,7 +75,16 @@ Rationale: Specialize the sealed OpenCL host graph while preserving native initi
 -        unlock(io_lock)
 -        unlock(stderr)
 +        try
-+            Core.print(Core.stderr, string(message..., "\n"))
++            if OpenCL.GPUCompiler.RUNTIME_CODEGEN
++                lock(stderr)
++                try
++                    print(stderr, string(message..., "\n"))
++                finally
++                    unlock(stderr)
++                end
++            else
++                Core.print(Core.stderr, string(message..., "\n"))
++            end
 +        finally
 +            unlock(io_lock)
 +        end

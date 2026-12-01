@@ -1,6 +1,7 @@
 # Set up the cut-down sources and environments in a separate work directory:
 #
 #   julia +1.13 --project=<any> tools/setup.jl <root>
+# Add --s8 to apply the optional driver-only CUDA and artifact-free JuliaC patches.
 #
 # creates <root>/src/<pkg> (pristine release sources with the CUT patches applied, as git
 # repositories with a `pristine` tag), <root>/environment (the sealed environment, path deps
@@ -9,6 +10,7 @@
 # Requires `git` and `patch`-free `git apply`.
 using Pkg
 root = abspath(ARGS[1])
+s8 = "--s8" in ARGS[2:end]
 outputs = normpath(joinpath(@__DIR__, ".."))
 boot, src, env, jit = joinpath.(root, ("boot", "src", "environment", "jit-env"))
 mkpath.((boot, src))
@@ -29,7 +31,7 @@ end
 
 # the pristine sources, as git repositories, with the patches applied
 patched = ["GPUCompiler","GPUArrays","GPUToolbox","CUDACore","CUDA_Driver_jll","KernelAbstractions"]
-for name in [patched; "JLLWrappers"; "LazyJLLWrappers"]
+for name in [patched; "JLLWrappers"; "LazyJLLWrappers"; (s8 ? ["JuliaC"] : String[])]
     dep = only(d for d in values(Pkg.dependencies()) if d.name == name)
     @assert bytes2hex(Pkg.GitTools.tree_hash(dep.source)) == string(dep.tree_hash) "$name source differs from the release tree"
     dest = joinpath(src, name)
@@ -44,11 +46,19 @@ for name in [patched; "JLLWrappers"; "LazyJLLWrappers"]
         patch = only(filter(f -> occursin("-$name-", f), readdir(joinpath(outputs, "patches", "cuda"); join=true)))
         git("apply", patch); git("add", "-A"); git("commit", "-q", "-m", "CUT: " * basename(patch))
     end
+    if s8
+        for patch in sort(readdir(joinpath(outputs, "patches"); join=true))
+            endswith(patch, ".patch") && occursin("-$name-", basename(patch)) || continue
+            startswith(basename(patch), "S8-") || continue
+            git("apply", patch)
+            git("add", "-A"); git("commit", "-q", "-m", "S8: " * basename(patch))
+        end
+    end
 end
 
 # the sealed environment, and a twin with runtime codegen for capture scripts and JIT checks
 for file in ("Project.toml", "Manifest.toml", "LocalPreferences.toml")
-    mkpath(env); cp(joinpath(outputs, "environment", file), joinpath(env, file); force=true)
+    mkpath(env); cp(joinpath(outputs, s8 ? "environment-s8" : "environment", file), joinpath(env, file); force=true)
 end
 Pkg.activate(env); Pkg.instantiate(); Pkg.status()
 cp(env, jit)

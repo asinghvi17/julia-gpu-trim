@@ -5,3 +5,6 @@ arch = "sm_86"
 signature = "Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.StaticSize{(256,)}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CuDeviceVector{Float32, 1}, Float32, CUDACore.Const{Float32, 1, 1}}"
 entry = "_Z13gpu_ka_saxpy_16CompilerMetadataI11DynamicSize12DynamicCheckv16CartesianIndicesILi1E5TupleI5OneToI5Int64EEE7NDRangeILi1ES0_10StaticSizeI6_256__ES8_vvE8NDLaunchI5Int32EvE13CuDeviceArrayI7Float32Li1ELi1EESI_5ConstISI_Li1ELi1EE"
 relocations = 0
+capture_ptxas = "13.5.37"
+capture_toolkit = "13.5"
+min_compute_capability = "8.6"

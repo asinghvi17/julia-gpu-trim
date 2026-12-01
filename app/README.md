@@ -31,7 +31,12 @@ relocatable bundle bootstrap):
 
 Registration (`register-*.jl`) happens at build time, with no GPU: `CUDA.AOTImage(F, TT,
 cubin)` takes the entry name from `GPUCompiler.mangle_sig` and the SM version from the
-cubin's ELF header, and checks the entry is a symbol of the cubin. `CUDA.aot_signature(obj,
+cubin's ELF header, and checks the entry is a symbol of the cubin. This three-argument
+form remains supported with S8: without capture metadata it skips toolkit/driver-version
+compatibility, but still checks device compute capability when the ELF flags give the SM.
+Prefer the metadata form `CUDA.AOTImage(F, TT, cubin; toolkit, min_capability)`
+(as used by `registered_image` in `register-image.jl`) to check both toolkit and GPU
+requirements before loading. `CUDA.aot_signature(obj,
 args; ndrange)` yields the `(f, tt, options)` a KA launch looks up; options are matched in
 canonical order (sorted, without `name`). `register-resources.jl` enrolls the exact array
 type the programs use. Build-time ABI assertions (16-byte `KernelState`, 32-byte device
@@ -42,9 +47,11 @@ explicit target (`capture*.jl`, `runtime_codegen=true`) and assembled with the p
 ptxas (`assemble.jl`). `*-meta.toml` records provenance; `SHA256SUMS` covers payloads and
 metadata. The sealed runtime loads cubins, never PTX.
 
-Four sealed JLL initializer stubs remain (`stubs.jl`: PoCL, Hwloc, XML2, Libiconv); they are
-unused by these CUDA programs. Driver, runtime, compiler, LLVMExtra and both
-compiler-backend JLL initializers are real. Other kernels, broadcasts or element types need
+The sealed application stubs ten unused compiler/PoCL JLL initializers and LLVM's
+build-only initializer (`stubs.jl`);
+see [S8](../patches/S8-README.md) for the list and the explicit artifact-free bundle mode.
+With S8, the runtime/compiler/NVPTX JLLs are omitted by CUDACore, and the driver package
+uses the host driver without an artifact. Other kernels, broadcasts or element types need
 new enrollment; this is not full CUDA umbrella enrollment.
 
 CPU-runnable checks: `test-cache.jl`, `test-ka-cache.jl` (sealed environment), the

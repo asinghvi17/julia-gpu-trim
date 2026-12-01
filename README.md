@@ -105,3 +105,8 @@ The sm_86 cubins and metadata in `app/` are the supplied fixtures, checked by
 `app/SHA256SUMS`. Changing kernels, signatures, target architecture or compiler pins
 requires recapture and revalidation. Default JIT mode remains `runtime_codegen=true`;
 the sealed preference is scoped to the generated sealed environment.
+
+The optional [S8 patches](patches/S8-README.md) remove toolkit loading from sealed
+CUDACore and add an explicit artifact-free bundle mode. See the
+[S8 measurements and GPU/JIT validation](docs/S8-report.md). Set up with
+`tools/setup.jl <root> --s8`; CUT-only setup remains the default.

@@ -5,3 +5,6 @@ relocations = 0
 capture_julia = "1.13.2"
 kernel_state_abi_bytes = 16
 device_array_abi_bytes = 32
+capture_ptxas = "13.3.73"
+capture_toolkit = "13.3"
+min_compute_capability = "8.6"

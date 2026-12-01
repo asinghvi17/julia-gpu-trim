@@ -24,3 +24,53 @@ for request in [() -> CUDA.cufunction(identity, Tuple{Float32}),
 end
 @test isempty(VADD_IMAGE.kernels)
 println("AOT registry hit inference, ELF payload/entry/SM checks, signature miss and option miss passed without a GPU")
+
+if isdefined(CUDA, :AOTCompatibilityError)
+    @test VADD_IMAGE.toolkit == v"13.3.73"
+    @test VADD_IMAGE.min_capability == v"8.6"
+    @test CUDA.check_aot_compatibility(VADD_IMAGE, v"13.0", v"8.6") === nothing
+    for (driver, cap, reason) in ((v"12.9", v"8.6", :driver),
+                                   (v"13.4", v"8.0", :compute_capability),
+                                   (v"13.4", v"9.0", :compute_capability))
+        err = try
+            CUDA.check_aot_compatibility(VADD_IMAGE, driver, cap)
+        catch err
+            err
+        end
+        @test err isa CUDA.AOTCompatibilityError
+        @test err.reason === reason
+        @test occursin("captured with toolkit 13.3.73", sprint(showerror, err))
+    end
+    println("S8 capture/driver and compute capability diagnostics: PASS")
+end
+
+# Legacy CUT enrollment still works in a sealed process without capture metadata.
+const LEGACY_IMAGE = CUDA.AOTImage(typeof(vadd!), VADD_TT, read(joinpath(@__DIR__, "vadd.cubin")))
+CUDA.aot_image(::Type{typeof(vadd!)}, ::Type{VADD_TT}, ::NamedTuple{(:legacy,),Tuple{Bool}}) = LEGACY_IMAGE
+@test (@inferred CUDA.aot_image(typeof(vadd!), VADD_TT, (; legacy=true))) === LEGACY_IMAGE
+@test LEGACY_IMAGE.arch == v"8.6"
+@test isempty(LEGACY_IMAGE.kernels)
+if isdefined(CUDA, :AOTCompatibilityError)
+    @test LEGACY_IMAGE.toolkit == v"0"
+    @test LEGACY_IMAGE.min_capability == v"8.6"
+    for driver in (v"10.0", v"12.9", v"13.4")
+        @test CUDA.check_aot_compatibility(LEGACY_IMAGE, driver, v"8.6") === nothing
+        @test CUDA.check_aot_compatibility(LEGACY_IMAGE, driver, v"8.9") === nothing
+        for cap in (v"8.0", v"9.0")
+            err = try
+                CUDA.check_aot_compatibility(LEGACY_IMAGE, driver, cap)
+            catch err
+                err
+            end
+            @test err isa CUDA.AOTCompatibilityError
+            @test err.reason === :compute_capability
+        end
+    end
+    # If the ELF header has no SM, neither capture requirement is known.
+    no_sm = copy(LEGACY_IMAGE.image)
+    no_sm[(no_sm[5] == 2 ? 0x30 : 0x24) + 2] = 0
+    unknown = CUDA.AOTImage(typeof(vadd!), VADD_TT, no_sm)
+    @test unknown.arch == v"0"
+    @test CUDA.check_aot_compatibility(unknown, v"10.0", v"9.0") === nothing
+    println("S8 three-argument sealed registration and optional capture checks: PASS")
+end

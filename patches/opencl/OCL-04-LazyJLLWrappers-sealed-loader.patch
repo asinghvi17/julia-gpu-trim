@@ -1,0 +1,13 @@
+Rationale: Offer the existing eager library path as an opt-in preference for sealed images.
+
+--- a/src/GeneratorUtils.jl
++++ b/src/GeneratorUtils.jl
+@@ -223,7 +223,7 @@
+     return var_name, path_var_name, lazy_path_var_name
+ end
+ 
+-use_lazy_libraries() = isdefined(Libdl, :LazyLibrary)
++use_lazy_libraries() = isdefined(Libdl, :LazyLibrary) && @load_preference("lazy_libraries", true)
+ 
+ """
+     alias_definitions(define, jb, product, path_var_name)

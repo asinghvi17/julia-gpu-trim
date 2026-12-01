@@ -1,0 +1,229 @@
+Rationale: Enroll exact OpenCL signatures as SPIR-V and load them without runtime Julia compilation.
+
+--- a/ext/KernelAbstractionsExt.jl
++++ b/ext/KernelAbstractionsExt.jl
+@@ -13,4 +13,16 @@
+ # rather than for `CLArray`.
+ Adapt.adapt_storage(::KA.ConstAdaptor, a::CLDeviceArray) = Base.Experimental.Const(a)
+ 
++# Match KA's ordinary checked, non-collective launch without touching a device.
++function OpenCL.aot_signature(obj::KA.Kernel{OpenCLBackend}, args::Tuple;
++                              ndrange, launch=KA.NDLaunch{Int32}())
++    KA.uses_collectives(obj.f) &&
++        throw(ArgumentError("AOT enrollment of collective kernels is not supported"))
++    range, _, iterspace, _ = KA.launch_config(obj, ndrange, nothing)
++    ctx = KA.mkcontext(obj, range, iterspace, launch; subgroups=nothing)
++    _, tt = KA.prepare_arguments(obj.backend, obj.f, ctx, args)
++    options = OpenCL.aot_options((; name=nothing, KA.compiler_options(obj)...))
++    return (; f=OpenCL.kernel_convert(obj.f), tt, options)
+ end
++
++end
+--- a/src/OpenCL.jl
++++ b/src/OpenCL.jl
+@@ -47,6 +47,7 @@
+ include("compiler/compilation.jl")
+ include("compiler/exceptions.jl")
+ include("compiler/execution.jl")
++include("compiler/aot.jl")
+ include("compiler/reflection.jl")
+ include("compiler/precompile.jl")
+ 
+--- /dev/null
++++ b/src/compiler/aot.jl
+@@ -0,0 +1,185 @@
++# Sealed SPIR-V registry. Like cubins/hsaco, registration is method based so the
++# verifier can see the finite set of callable/argument/options specializations.
++struct AOTCacheMiss <: Exception
++    f::Type
++    tt::Type
++    options::NamedTuple
++end
++Base.showerror(io::IO, ::AOTCacheMiss) =
++    print(io, "AOT kernel cache miss; runtime OpenCL compilation is disabled")
++
++@generated function aot_options(options::NamedTuple{names}) where {names}
++    sorted = Tuple(sort!(collect(names)))
++    :(NamedTuple{$sorted}(options))
++end
++
++aot_image(::Type{F}, ::Type{TT}, options::NamedTuple) where {F,TT} =
++    throw(AOTCacheMiss(F, TT, options))
++function aot_signature end
++
++const AOTHandles = Vector{Tuple{cl.Context,cl.Kernel}}
++init_aot_handles() = AOTHandles()
++
++struct AOTCapabilityError <: Exception
++    reason::String
++end
++Base.showerror(io::IO, err::AOTCapabilityError) = print(io, err.reason)
++
++# A conservative record of all device-dependent codegen decisions, including
++# features folded out by has_feature (which cannot be recovered from SPIR-V).
++Base.@kwdef struct AOTDeviceProfile
++    features::FeatureSet = zero(FeatureSet)
++    supports_fp16::Bool = false
++    supports_fp64::Bool = false
++    atomics::SPIRVAtomics = SPIRVAtomics(; int64=false)
++    sub_group_size::Union{Nothing,Int} = nothing
++    driver::Symbol = :pocl
++end
++function aot_device_profile(config::OpenCLCompilerConfig)
++    target, params = config.target, config.params
++    AOTDeviceProfile(params.features, target.supports_fp16, target.supports_fp64,
++                     target.atomics, params.sub_group_size, target.driver)
++end
++
++struct AOTImage
++    bytes::Vector{UInt8}
++    entry::String
++    profile::AOTDeviceProfile
++    spirv_version::VersionNumber
++    versions::Dict{String,String}
++    device_rng::Bool
++    handles::Base.OncePerProcess{AOTHandles,typeof(init_aot_handles)}
++    lock::ReentrantLock
++end
++
++# Check the complete instruction stream and an OpEntryPoint Kernel entry at
++# enrollment time. Full validation is also performed by GPUCompiler at capture.
++function AOTImage(bytes::Vector{UInt8}, entry::String;
++                  profile=AOTDeviceProfile(), versions=Dict{String,String}(), device_rng=false)
++    device_rng && throw(ArgumentError("Phase 1 AOT does not support the device RNG hidden-state ABI"))
++    length(bytes) >= 20 && length(bytes) % 4 == 0 ||
++        throw(ArgumentError("AOT image must be a SPIR-V module"))
++    words = reinterpret(UInt32, bytes)
++    words[1] == 0x07230203 && words[2] == 0x00010400 && words[5] == 0 ||
++        throw(ArgumentError("AOT image requires little-endian SPIR-V 1.4"))
++    (isempty(entry) || occursin('\0', entry)) && throw(ArgumentError("Invalid AOT entry"))
++    found = false
++    physical64 = false
++    i = 6
++    while i <= length(words)
++        n, op = Int(words[i] >> 16), words[i] & 0xffff
++        n > 0 && i + n - 1 <= length(words) ||
++            throw(ArgumentError("Malformed SPIR-V instruction"))
++        if op == 14 && n == 3 # OpMemoryModel Physical64 OpenCL
++            physical64 = words[i+1] == 2 && words[i+2] == 2
++        end
++        if op == 15 && n >= 4 && words[i+1] == 6 # OpEntryPoint Kernel
++            namebytes = reinterpret(UInt8, words[i+3:i+n-1])
++            stop = findfirst(iszero, namebytes)
++            stop === nothing && throw(ArgumentError("Unterminated SPIR-V entry"))
++            found |= String(namebytes[1:stop-1]) == entry
++        end
++        i += n
++    end
++    found || throw(ArgumentError("SPIR-V image has no enrolled Kernel entry"))
++    physical64 || throw(ArgumentError("AOT image requires the Physical64 OpenCL memory model"))
++    version = VersionNumber((words[2] >> 16) & 0xff, (words[2] >> 8) & 0xff)
++    AOTImage(copy(bytes), entry, profile, version, copy(versions), device_rng,
++             Base.OncePerProcess{AOTHandles}(init_aot_handles), ReentrantLock())
++end
++
++# Restrict phase 1 to the profile used at capture. POCL's native IL compiler is
++# allowed; Julia/GPUCompiler compilation and OpenCL C translation are not.
++function aot_check_device(image::AOTImage, dev::cl.Device)
++    occursin("pocl", lowercase(dev.platform.vendor)) && dev.device_type === :cpu ||
++        throw(ArgumentError("AOT image requires a POCL CPU device"))
++    dev.address_bits == 64 || throw(ArgumentError("AOT image requires 64-bit addressing"))
++    "cl_khr_il_program" in dev.extensions ||
++        throw(ArgumentError("AOT image requires SPIR-V IL support"))
++    profile = image.profile
++    device_features(dev) & profile.features == profile.features ||
++        throw(AOTCapabilityError("AOT image requires unavailable device features"))
++    (!profile.supports_fp16 || "cl_khr_fp16" in dev.extensions) &&
++        (!profile.supports_fp64 || "cl_khr_fp64" in dev.extensions) ||
++        throw(AOTCapabilityError("AOT image requires unavailable floating-point support"))
++    available = device_atomics(dev)
++    for field in fieldnames(SPIRVAtomics)
++        !getfield(profile.atomics, field) || getfield(available, field) ||
++            throw(AOTCapabilityError("AOT image requires unavailable atomic operations"))
++    end
++    sg_size = profile.sub_group_size
++    if sg_size !== nothing
++        "cl_intel_required_subgroup_size" in dev.extensions &&
++            sg_size in collect(Int, dev.sub_group_sizes) ||
++            throw(AOTCapabilityError("AOT image requires an unavailable sub-group size"))
++    end
++    spirv_driver(dev) === profile.driver ||
++        throw(AOTCapabilityError("AOT image requires the captured SPIR-V driver profile"))
++    aot_check_il_version(image, aot_il_version(dev))
++    program_backend() in (:auto, :spirv) ||
++        throw(ArgumentError("AOT image requires the SPIR-V program backend"))
++    return
++end
++
++# CL_DEVICE_IL_VERSION lists space-separated IL name/version pairs. The IL
++# extension alone says nothing about the SPIR-V version the driver accepts.
++function aot_il_version(dev::cl.Device)
++    size = Ref{Csize_t}(0)
++    cl.clGetDeviceInfo(dev, cl.CL_DEVICE_IL_VERSION, 0, C_NULL, size)
++    bytes = Vector{UInt8}(undef, max(size[], 1))
++    cl.clGetDeviceInfo(dev, cl.CL_DEVICE_IL_VERSION, length(bytes), bytes, C_NULL)
++    return GC.@preserve bytes unsafe_string(pointer(bytes))
++end
++function aot_check_il_version(image::AOTImage, versions::String)
++    for token in split(versions)
++        startswith(token, "SPIR-V_") || continue
++        version = tryparse(VersionNumber, token[8:end])
++        version !== nothing && version >= image.spirv_version && return
++    end
++    throw(AOTCapabilityError("AOT image requires a newer SPIR-V IL version"))
++end
++
++function aot_kernel(image::AOTImage)
++    program_backend() in (:auto, :spirv) ||
++        throw(ArgumentError("AOT image requires the SPIR-V program backend"))
++    Base.@lock image.lock begin
++        ctx = cl.context()
++        handles = image.handles()
++        for (cached_ctx, kernel) in handles
++            cached_ctx === ctx && return kernel
++        end
++        length(ctx.devices) == 1 || throw(ArgumentError("AOT requires a single-device context"))
++        dev = only(ctx.devices)
++        aot_check_device(image, dev)
++        prog = cl.Program(; il=image.bytes)
++        aot_build_program(prog, dev)
++        status = Ref{Cint}(0)
++        id = cl.clCreateKernel(prog, image.entry, status)
++        status[] == cl.CL_SUCCESS || throw(cl.CLError(status[]))
++        kernel = cl.Kernel(id)
++        # No native handles may survive serialization of a build process.
++        ccall(:jl_generating_output, Cint, ()) == 1 || push!(handles, (ctx, kernel))
++        return kernel
++    end
++end
++
++function aot_clfunction(f::F, ::Type{TT}, source::S, options::NamedTuple) where {F,TT,S}
++    # Lookup MUST precede device/context access and any compiler configuration.
++    image = aot_image(F, TT, aot_options(options))::AOTImage
++    image.device_rng && throw(ArgumentError("Phase 1 AOT does not support the device RNG hidden-state ABI"))
++    HostKernel{F,S,TT}(f, source, aot_kernel(image), image.device_rng)
++end
++
++# Query only the build log of the selected device on failure. Program's generic
++# property multiplexer mixes unrelated return types and recursively queries
++# properties, which needlessly exposes binary/source reflection to safe trim.
++function aot_build_program(prog::cl.Program, dev::cl.Device)
++    status = cl.unchecked_clBuildProgram(prog, 0, C_NULL, "", C_NULL, C_NULL)
++    status == cl.CL_SUCCESS && return
++    size = Ref{Csize_t}(0)
++    cl.clGetProgramBuildInfo(prog, dev, cl.CL_PROGRAM_BUILD_LOG, 0, C_NULL, size)
++    log = Vector{UInt8}(undef, max(size[], 1))
++    cl.clGetProgramBuildInfo(prog, dev, cl.CL_PROGRAM_BUILD_LOG, length(log), log, C_NULL)
++    message = GC.@preserve log unsafe_string(pointer(log))
++    throw(ErrorException("OpenCL AOT program build failed (" * string(status) * "): " * message))
++end
+--- a/src/compiler/execution.jl
++++ b/src/compiler/execution.jl
+@@ -262,6 +262,7 @@
+ const clfunction_lock = ReentrantLock()
+ 
+ function clfunction(f::F, tt::TT=Tuple{}; source::S=f, kwargs...) where {F,TT,S}
++    GPUCompiler.RUNTIME_CODEGEN || return aot_clfunction(f, tt, source, values(kwargs))
+     kw = values(kwargs)
+     # besides the signature, the compiler configuration depends on the device and the
+     # program backend (both task-local), and the kernel handle on the context. the key holds

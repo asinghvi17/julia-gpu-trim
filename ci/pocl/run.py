@@ -17,7 +17,7 @@ SUMMARY = re.compile(r"Trim verify finished with (\d+) errors?, (\d+) warnings?"
 
 def main():
     parser = argparse.ArgumentParser(__doc__)
-    parser.add_argument("phase", choices=["setup", "jit", "compiler", "sealed", "trim"])
+    parser.add_argument("phase", choices=["setup", "jit", "compiler", "sealed", "trim", "aot"])
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--record-baseline", action="store_true",
                         help="maintainer only: replace baseline from measured trim results")
@@ -83,6 +83,22 @@ def main():
                               ("release-failure", "app/p2-release-failure.jl"),
                               ("cache-miss", "ci/pocl/cache-miss-probe.jl")]:
             julia(label, "environment", script)
+    elif args.phase == "aot":
+        # Independent sources/preferences: the original CPU() probe and its
+        # 445/4 ratchet continue using exactly the original CUT environment.
+        env["JULIA_NUM_PRECOMPILE_TASKS"] = "1"
+        aot = root / "aot"
+        run("pocl-aot-setup", JULIA + [str(REPO / "app/pocl-aot/setup.jl"), str(aot)])
+        for name, mode in [("test-jit", "jit-env"), ("test-registry", "environment"),
+                           ("test-contexts", "environment"), ("main", "environment")]:
+            run("pocl-aot-" + name, JULIA + ["--project=" + str(aot / mode),
+                str(REPO / "app/pocl-aot" / (name + ".jl"))])
+        try:
+            run("pocl-aot-build", ["python3", str(REPO / "app/pocl-aot/build.py"),
+                                   "--root", str(aot)])
+        finally:
+            for path in (aot / "results").glob("*"):
+                shutil.copyfile(path, result / ("aot-" + path.name))
     elif args.phase == "trim":
         # Exactly one juliac at a time, each under timeout 40m, with serial precompile.
         env["JULIA_NUM_PRECOMPILE_TASKS"] = "1"

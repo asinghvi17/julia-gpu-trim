@@ -14,12 +14,14 @@ patch set against specific releases, not an upstream feature or general kernel c
 | DiffEqGPU Lotka–Volterra | 1.13.3 | 0 / 0 | Both GPUs pass: adaptive byte-identical; fixed max absolute error 2.7e-4 (0.0002729) |
 | AMDGPU gfx1200 | 1.13.4 | 0 / 0, 5 programs plus a lifecycle probe | All pass with artifact HIP, including native empty-depot checks |
 | POCL CPU CI lane | 1.13 | Green compatibility and regression lane | Existing trim baseline remains 445 errors / 4 warnings |
+| OpenCL / POCL AOT phase 1 | 1.13.3 | 0 / 0, embedded SPIR-V KA saxpy | POCL CPU: 513 results correct, three typed misses, no Julia kernel compilation |
 
 These GPU results are supplied validation provenance; repository assembly ran no GPU
 tests. See the [AMDGPU report](docs/amdgpu/REPORT.md),
 [shared/backend factoring](docs/amdgpu/FACTORING.md), and
 [DiffEqGPU report](docs/diffeqgpu/REPORT.md). The POCL lane is green against its
-recorded baseline; it does not claim a trim-safe POCL runtime.
+recorded baseline; its standalone KA `CPU()` probe is separate from the new
+OpenCL AOT application.
 
 The CUDA validation context reports two RTX A5000s:
 
@@ -38,7 +40,9 @@ earlier CPU-only work and still identify GPU checks as pending at that time. The
 result above is supplied task provenance; this repository assembly used no GPU. The
 new [POCL local results](ci/pocl/LOCAL-RUN.md) independently exercise the CPU backends,
 upstream compiler tests, sealed mocks and trim probes. POCL's current trim baseline is
-**445 errors / 4 warnings**, not a trim-safe POCL runtime.
+**445 errors / 4 warnings**, not a trim-safe standalone `CPU()` runtime. The separate
+[OpenCL AOT phase-1 report](docs/POCL-AOT-report.md) measures an embedded SPIR-V
+saxpy at **0/0**, using the OpenCL.jl backend on a POCL CPU.
 
 ## Reproduce
 
@@ -55,7 +59,7 @@ export LOG_ROOT="$PWD/work/logs"
 bash app/build.sh p2-all-local
 ```
 
-For the complete CPU lane, use a **new** work directory, then execute the five phases:
+For the complete CPU lane, use a **new** work directory, then execute the six phases:
 
 ```sh
 python3 ci/pocl/run.py setup --root work-pocl
@@ -63,6 +67,7 @@ python3 ci/pocl/run.py jit --root work-pocl
 python3 ci/pocl/run.py compiler --root work-pocl
 python3 ci/pocl/run.py sealed --root work-pocl
 python3 ci/pocl/run.py trim --root work-pocl
+python3 ci/pocl/run.py aot --root work-pocl
 ```
 
 Each trim build is serial and wrapped in `timeout 40m`. Counts and timings are written
@@ -89,6 +94,8 @@ All source snapshot commits use the caller's configured Git identity.
 
 [STATS.json](patches/cuda/STATS.json) records 605 inserted / 167 deleted lines.
 [AMDGPU patches](patches/amdgpu/README.md) share CUT-01,02,03,06 and add AMD-04/05.
+[OpenCL patches](patches/opencl/README.md) also share CUT-01,02,03,06 and add
+SPIR-V enrollment plus the POCL host and native loader changes.
 [DiffEqGPU patches](patches/diffeqgpu/README.md) layer DEQ-01..09 on CUT-01..06.
 Applications, captures and small results live in `amd/` and `diffeqgpu/`;
 reproduction guides are in [docs/amdgpu](docs/amdgpu/REPRODUCE.md) and

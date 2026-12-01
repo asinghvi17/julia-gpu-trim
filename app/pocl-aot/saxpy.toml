@@ -1,0 +1,36 @@
+device = "cpu-haswell-Intel(R) Core(TM) Ultra 9 285K"
+device_rng = false
+entry = "_Z10gpu_saxpy_16CompilerMetadataI11DynamicSize12DynamicCheckv16CartesianIndicesILi1E5TupleI5OneToI5Int64EEE7NDRangeILi1ES0_10StaticSizeI5_64__ES8_vvE8NDLaunchI5Int32EvE13CLDeviceArrayI7Float32Li1ELi1EESI_5ConstISI_Li1ELi1EE"
+julia = "1.13.3"
+options = "(name = nothing,)"
+sha256 = "ab56b7a6f95253e6beb7bf8213bc4cf1cabdd6299f72ef7c86a8690eaf5b4d2c"
+signature = "Tuple{KernelAbstractions.CompilerMetadata{KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.DynamicCheck, Nothing, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, KernelAbstractions.NDIteration.NDRange{1, KernelAbstractions.NDIteration.DynamicSize, KernelAbstractions.NDIteration.StaticSize{(64,)}, CartesianIndices{1, Tuple{Base.OneTo{Int64}}}, Nothing, Nothing}, KernelAbstractions.NDLaunch{Int32}, Nothing}, CLDeviceVector{Float32, 1}, Float32, OpenCL.Const{Float32, 1, 1}}"
+spirv = "1.4.0"
+
+[profile]
+driver = "pocl"
+features = "2015"
+sub_group_size = 32
+supports_fp16 = true
+supports_fp64 = true
+
+    [profile.atomics]
+    fadd_f16_global = false
+    fadd_f16_local = false
+    fadd_f32_global = true
+    fadd_f32_local = true
+    fadd_f64_global = true
+    fadd_f64_local = true
+    int64 = true
+
+[versions]
+GPUArrays = "12.3.0"
+GPUCompiler = "2.25.0"
+GPUToolbox = "3.7.0"
+KernelAbstractions = "0.10.9"
+KernelInterface = "0.4.7"
+LLVM = "10.8.1"
+OpenCL = "1.0.0"
+SPIRVIntrinsics = "1.6.1"
+SPIRV_LLVM_Backend_jll = "23.1.4+6"
+SPIRV_Tools_jll = "2025.4.0+0"

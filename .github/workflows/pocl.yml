@@ -26,15 +26,20 @@ jobs:
       # A juliaup launcher is required: every lane invocation uses julia +1.13.
       - uses: julia-actions/install-juliaup@v3
         with:
-          channel: '1.13'
+          channel: '1.13.3'
+      - name: Pin the lane's Julia channel to the captured fixture version
+        # Keep explicit +1.13 invocations on the fixture and 445/4 baseline compiler.
+        run: |
+          juliaup link 1.13 +1.13.3
+          julia +1.13 --startup-file=no -e 'VERSION == v"1.13.3" || error("Expected Julia 1.13.3, got $VERSION")'
       - uses: actions/cache@v4
         with:
           path: |
             ~/.julia/artifacts
             ~/.julia/compiled
-          key: ${{ runner.os }}-pocl-julia-1.13-${{ hashFiles('environment/*.toml', 'patches/cuda/*.patch', 'tools/setup.jl', 'ci/pocl/setup.jl') }}
+          key: ${{ runner.os }}-pocl-julia-1.13.3-${{ hashFiles('environment/*.toml', 'patches/cuda/*.patch', 'patches/opencl/*.patch', 'tools/setup.jl', 'ci/pocl/setup.jl', 'app/pocl-aot/setup.jl') }}
           restore-keys: |
-            ${{ runner.os }}-pocl-julia-1.13-
+            ${{ runner.os }}-pocl-julia-1.13.3-
       - name: Apply CUT releases and add CPU backends
         # Only the hosted runner's disposable per-package source snapshots need
         # a CI commit identity. Local runs keep the caller's configured identity.
@@ -52,6 +57,8 @@ jobs:
         run: python3 ci/pocl/run.py sealed --root "${{ runner.temp }}/pocl-work"
       - name: Serial trim builds and verifier regression gate
         run: python3 ci/pocl/run.py trim --root "${{ runner.temp }}/pocl-work"
+      - name: Embedded OpenCL SPIR-V AOT at zero trim errors and warnings
+        run: python3 ci/pocl/run.py aot --root "${{ runner.temp }}/pocl-work"
       - name: Retain small diagnostic logs and measured metrics
         if: always()
         uses: actions/upload-artifact@v4
